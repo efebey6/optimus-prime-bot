@@ -70,11 +70,21 @@ async def on_ready():
     logger.info("Bot hazır: %s (%s)", bot.user, bot.user.id if bot.user else "?")
     if not SLASH_COMMANDS_SYNCED:
         try:
+            commands_to_republish = bot.tree.get_commands()
+            command_names = ", ".join(f"/{command.name}" for command in commands_to_republish)
+            logger.info("Global slash komutları temizlenip yeniden yayımlanacak: %s", command_names)
+
+            bot.tree.clear_commands(guild=None)
+            await bot.tree.sync()
+            for command in commands_to_republish:
+                bot.tree.add_command(command)
+
             synced = await bot.tree.sync()
             SLASH_COMMANDS_SYNCED = True
-            logger.info("Slash komutları eşitlendi: %s komut", len(synced))
+            synced_names = ", ".join(f"/{command.name}" for command in synced)
+            logger.info("Slash komutları silinip yeniden yayımlandı: %s komut (%s)", len(synced), synced_names)
         except discord.HTTPException:
-            logger.exception("Slash komutları Discord ile eşitlenemedi")
+            logger.exception("Slash komutları Discord'da silinip yeniden yayımlanamadı")
 
 
 def format_duration(total_seconds: int) -> str:
