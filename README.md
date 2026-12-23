@@ -27,6 +27,11 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/yardım`: Yardım sistemi henüz tamamlanmadığı için kullanıcıyı yetkililere yönlendirir.
 - `/komutlar`: Kayıtlı slash komutlarını ve prefix komutlarını listeler.
 - `/uptime`: Botun mevcut süreçte ne kadar süredir çalıştığını gösterir. Bot yeniden başlatılırsa sayaç sıfırlanır.
+- `/sunucubilgi`: Bulunduğun sunucunun sahibi, üye/rol/kanal sayısı, oluşturulma zamanı ve temel ayarlarını gösterir.
+- `/kullanıcıbilgi kisi`: Seçilen üyenin hesap açılışını, sunucuya katılımını ve rollerini gösterir.
+- `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
+- `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
+- `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.
 
 Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
 

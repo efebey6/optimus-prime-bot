@@ -168,6 +168,172 @@ async def uptime(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
+@bot.tree.command(name="sunucubilgi", description="Bulunduğun sunucunun temel bilgilerini gösterir.")
+async def sunucubilgi(interaction: discord.Interaction):
+    guild = interaction.guild
+    if guild is None:
+        await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
+        return
+
+    owner = guild.get_member(guild.owner_id)
+    channels = guild.channels
+    text_count = sum(isinstance(channel, discord.TextChannel) for channel in channels)
+    voice_count = sum(isinstance(channel, (discord.VoiceChannel, discord.StageChannel)) for channel in channels)
+    category_count = sum(isinstance(channel, discord.CategoryChannel) for channel in channels)
+    embed = discord.Embed(
+        title=f"{guild.name} — Sunucu Bilgileri",
+        description=guild.description or "Sunucu açıklaması eklenmemiş.",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    if guild.icon:
+        embed.set_thumbnail(url=guild.icon.url)
+    embed.add_field(name="Sunucu ID", value=f"`{guild.id}`", inline=True)
+    embed.add_field(name="Sunucu sahibi", value=owner.mention if owner else f"`{guild.owner_id}`", inline=True)
+    embed.add_field(name="Oluşturulma tarihi", value=f"<t:{int(guild.created_at.timestamp())}:F>", inline=False)
+    embed.add_field(name="Üye sayısı", value=str(guild.member_count or 0), inline=True)
+    embed.add_field(name="Roller", value=str(len(guild.roles)), inline=True)
+    embed.add_field(name="Kanallar", value=f"{text_count} metin • {voice_count} ses/sahne • {category_count} kategori", inline=False)
+    embed.add_field(name="Doğrulama seviyesi", value=str(guild.verification_level).replace("_", " ").title(), inline=True)
+    embed.add_field(name="Boost seviyesi", value=str(guild.premium_tier), inline=True)
+    embed.add_field(name="Boost sayısı", value=str(guild.premium_subscription_count or 0), inline=True)
+    embed.add_field(name="Sunucu dili", value=str(guild.preferred_locale), inline=True)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="kullanıcıbilgi", description="Sunucu üyesinin hesap ve rol bilgilerini gösterir.")
+@app_commands.describe(kisi="Bilgileri gösterilecek sunucu üyesi")
+async def kullanici_bilgi(interaction: discord.Interaction, kisi: discord.Member):
+    created_timestamp = int(kisi.created_at.timestamp())
+    joined_timestamp = int(kisi.joined_at.timestamp()) if kisi.joined_at else None
+    roles = [role.mention for role in kisi.roles if not role.is_default()]
+    roles_text = ", ".join(roles) if roles else "Rolü yok"
+    if len(roles_text) > 1000:
+        roles_text = roles_text[:990] + "…"
+
+    embed = discord.Embed(
+        title=f"{kisi.display_name} — Kullanıcı Bilgileri",
+        color=kisi.top_role.color if kisi.top_role.color.value else discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.set_thumbnail(url=kisi.display_avatar.url)
+    embed.add_field(name="Kullanıcı adı", value=str(kisi), inline=True)
+    embed.add_field(name="Kullanıcı ID", value=f"`{kisi.id}`", inline=True)
+    embed.add_field(name="Bot hesabı mı?", value="Evet" if kisi.bot else "Hayır", inline=True)
+    embed.add_field(name="Discord hesabı açılışı", value=f"<t:{created_timestamp}:F>", inline=False)
+    embed.add_field(
+        name="Sunucuya katılım",
+        value=f"<t:{joined_timestamp}:F>" if joined_timestamp else "Katılım tarihi alınamadı",
+        inline=False,
+    )
+    embed.add_field(name="Sunucu takma adı", value=kisi.nick or "Yok", inline=True)
+    embed.add_field(name="En yüksek rol", value=kisi.top_role.mention, inline=True)
+    embed.add_field(name=f"Roller ({len(roles)})", value=roles_text, inline=False)
+    embed.set_footer(text=f"Sunucu: {interaction.guild.name}" if interaction.guild else "Kullanıcı bilgisi")
+    await interaction.response.send_message(embed=embed)
+
+
+ROLE_PERMISSION_LABELS = {
+    "administrator": "Yönetici",
+    "manage_guild": "Sunucuyu Yönet",
+    "manage_roles": "Rolleri Yönet",
+    "manage_channels": "Kanalları Yönet",
+    "manage_messages": "Mesajları Yönet",
+    "manage_webhooks": "Webhook'ları Yönet",
+    "ban_members": "Üyeleri Yasakla",
+    "kick_members": "Üyeleri At",
+    "moderate_members": "Üyelere Zaman Aşımı Uygula",
+    "view_channel": "Kanalları Görüntüle",
+    "read_messages": "Kanalları Görüntüle",
+    "send_messages": "Mesaj Gönder",
+    "read_message_history": "Mesaj Geçmişini Oku",
+    "mention_everyone": "@everyone ve @here Etiketle",
+    "embed_links": "Bağlantı Yerleştir",
+    "attach_files": "Dosya Ekle",
+    "use_application_commands": "Uygulama Komutlarını Kullan",
+    "connect": "Ses Kanalına Bağlan",
+    "speak": "Konuş",
+}
+
+
+@bot.tree.command(name="rolbilgi", description="Bir rolün rengi, konumu ve yetkilerini gösterir.")
+@app_commands.describe(rol="Bilgileri gösterilecek rol")
+async def rolbilgi(interaction: discord.Interaction, rol: discord.Role):
+    enabled_permissions = [
+        ROLE_PERMISSION_LABELS.get(name, name.replace("_", " ").title())
+        for name, enabled in rol.permissions
+        if enabled
+    ]
+    if rol.permissions.administrator:
+        permission_text = "Yönetici (bu yetki diğer tüm Discord izinlerini kapsar)."
+    else:
+        permission_text = ", ".join(enabled_permissions) if enabled_permissions else "Özel yetkisi yok"
+        if len(permission_text) > 1000:
+            permission_text = permission_text[:990] + "…"
+
+    embed = discord.Embed(
+        title=f"{rol.name} — Rol Bilgileri",
+        color=rol.color if rol.color.value else discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(name="Rol ID", value=f"`{rol.id}`", inline=True)
+    embed.add_field(name="Rol sırası", value=str(rol.position), inline=True)
+    embed.add_field(name="Renk", value=str(rol.color), inline=True)
+    embed.add_field(name="Oluşturulma tarihi", value=f"<t:{int(rol.created_at.timestamp())}:F>", inline=False)
+    embed.add_field(name="Üye listesindeki ayrı bölüm", value="Evet" if rol.hoist else "Hayır", inline=True)
+    embed.add_field(name="Etiketlenebilir", value="Evet" if rol.mentionable else "Hayır", inline=True)
+    embed.add_field(name="Entegrasyon tarafından yönetiliyor", value="Evet" if rol.managed else "Hayır", inline=True)
+    embed.add_field(name=f"Yetkiler ({len(enabled_permissions)})", value=permission_text, inline=False)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="kanalbilgi", description="Bir sunucu kanalının tür ve ayar bilgilerini gösterir.")
+@app_commands.describe(kanal="Bilgileri gösterilecek kanal")
+async def kanalbilgi(interaction: discord.Interaction, kanal: discord.abc.GuildChannel):
+    category = getattr(kanal, "category", None)
+    embed = discord.Embed(
+        title=f"#{kanal.name} — Kanal Bilgileri",
+        color=discord.Color.blurple(),
+        timestamp=discord.utils.utcnow(),
+    )
+    embed.add_field(name="Kanal ID", value=f"`{kanal.id}`", inline=True)
+    embed.add_field(name="Tür", value=type(kanal).__name__.replace("Channel", " Kanal"), inline=True)
+    embed.add_field(name="Oluşturulma tarihi", value=f"<t:{int(kanal.created_at.timestamp())}:F>", inline=False)
+    embed.add_field(name="Kategori", value=category.name if category else "Yok", inline=True)
+    embed.add_field(name="Kanal sırası", value=str(getattr(kanal, "position", "—")), inline=True)
+    if hasattr(kanal, "topic"):
+        embed.add_field(name="Konu", value=(kanal.topic or "Konu belirlenmemiş.")[:1024], inline=False)
+    if hasattr(kanal, "slowmode_delay"):
+        embed.add_field(name="Yavaş mod", value=f"{kanal.slowmode_delay} saniye", inline=True)
+    if hasattr(kanal, "nsfw"):
+        embed.add_field(name="NSFW", value="Evet" if kanal.nsfw else "Hayır", inline=True)
+    if hasattr(kanal, "bitrate"):
+        embed.add_field(name="Ses kalitesi", value=f"{kanal.bitrate // 1000} kbps", inline=True)
+        embed.add_field(name="Kullanıcı sınırı", value=str(kanal.user_limit or "Sınırsız"), inline=True)
+    embed.add_field(name="Özel izin kaydı", value=str(len(kanal.overwrites)), inline=True)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="davet", description="Optimus Prime Bot'u sunucuna ekleme bağlantısını verir.")
+async def davet(interaction: discord.Interaction):
+    if bot.user is None:
+        await interaction.response.send_message("Davet bağlantısı şu anda oluşturulamıyor.", ephemeral=True)
+        return
+    permissions = discord.Permissions(
+        view_channel=True,
+        send_messages=True,
+        read_message_history=True,
+        embed_links=True,
+        use_application_commands=True,
+    )
+    invite_url = discord.utils.oauth_url(
+        bot.user.id,
+        permissions=permissions,
+        scopes=("bot", "applications.commands"),
+    )
+    await interaction.response.send_message(f"Optimus Prime Bot'u sunucuna ekle: {invite_url}")
+
+
 @bot.command(name="ping", help="Bot gecikmesini, yanıt süresini ve internet hızını gösterir.")
 async def ping(ctx: commands.Context):
     started = time.perf_counter()
