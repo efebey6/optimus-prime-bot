@@ -70,39 +70,24 @@ async def on_ready():
     logger.info("Bot hazır: %s (%s)", bot.user, bot.user.id if bot.user else "?")
     if not SLASH_COMMANDS_SYNCED:
         try:
-            commands_to_republish = bot.tree.get_commands()
-            command_names = ", ".join(f"/{command.name}" for command in commands_to_republish)
-            logger.info("Tüm sunucu ve global slash komutları temizlenip yeniden yayımlanacak: %s", command_names)
-
             failed_guild_syncs = []
             for guild in bot.guilds:
                 try:
+                    # Eski sunucuya özel kopyaları kaldır. Komutlar aşağıda
+                    # yalnızca global olarak yayımlanacak; böylece çift görünmez.
                     bot.tree.clear_commands(guild=guild)
                     await bot.tree.sync(guild=guild)
-                    logger.info("Sunucuya özel slash komutları temizlendi: %s (%s)", guild.name, guild.id)
+                    logger.info("Eski sunucuya özel slash komutları temizlendi: %s (%s)", guild.name, guild.id)
                 except discord.HTTPException:
                     failed_guild_syncs.append(guild.id)
                     logger.exception("Sunucuya özel slash komutları temizlenemedi: %s (%s)", guild.name, guild.id)
 
-            bot.tree.clear_commands(guild=None)
-            await bot.tree.sync()
-            for command in commands_to_republish:
-                bot.tree.add_command(command)
-
             synced = await bot.tree.sync()
             synced_names = ", ".join(f"/{command.name}" for command in synced)
-            logger.info("Global slash komutları silinip yeniden yayımlandı: %s komut (%s)", len(synced), synced_names)
-            for guild in bot.guilds:
-                try:
-                    bot.tree.copy_global_to(guild=guild)
-                    guild_synced = await bot.tree.sync(guild=guild)
-                    logger.info("Sunucu slash komutları yeniden yayımlandı: %s (%s), %s komut", guild.name, guild.id, len(guild_synced))
-                except discord.HTTPException:
-                    failed_guild_syncs.append(guild.id)
-                    logger.exception("Sunucu slash komutları yayımlanamadı: %s (%s)", guild.name, guild.id)
+            logger.info("Global slash komutları yayımlandı: %s komut (%s)", len(synced), synced_names)
             SLASH_COMMANDS_SYNCED = not failed_guild_syncs
             if failed_guild_syncs:
-                logger.error("Temizlenemeyen veya yayımlanamayan sunucu sayısı: %s; yeniden denenecek.", len(set(failed_guild_syncs)))
+                logger.error("Temizlenemeyen sunucu sayısı: %s; yeniden denenecek.", len(set(failed_guild_syncs)))
         except discord.HTTPException:
             logger.exception("Slash komutları Discord'da silinip yeniden yayımlanamadı")
 
