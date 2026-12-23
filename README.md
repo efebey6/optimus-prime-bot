@@ -21,6 +21,15 @@ Python ile yazılmış Discord botu. İlk komut `!ping`; Discord bağlantı geci
 
 Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca aynı mesajda sonuçlar gösterilir. İnternet hız testi dış Speedtest.net sunucularına bağlanır. Test 45 saniyede tamamlanmazsa komut Discord gecikmesini yine gösterir ve hız testi zaman aşımını bildirir.
 
+## Komutlar
+
+- `/botbilgi`: Bot kimliği, oluşturulma zamanı, sunucu sayısı, çalışma süresi, Discord gecikmesi, Python ve discord.py sürümlerini gösterir.
+- `/yardım`: Yardım sistemi henüz tamamlanmadığı için kullanıcıyı yetkililere yönlendirir.
+- `/komutlar`: Kayıtlı slash komutlarını ve prefix komutlarını listeler.
+- `/uptime`: Botun mevcut süreçte ne kadar süredir çalıştığını gösterir. Bot yeniden başlatılırsa sayaç sıfırlanır.
+
+Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
+
 ## Gösterilen ölçümler
 
 - **Discord gecikmesi:** Discord Gateway bağlantısının gecikmesi.
