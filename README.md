@@ -30,6 +30,10 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 
 Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
 
+## Render ve sağlık kontrolü
+
+Bot açılırken ayrı bir daemon thread içinde `0.0.0.0:$PORT` adresinde HTTP sunucusu başlatır. `PORT` tanımlı değilse `10000` kullanılır. Gelen tüm GET istekleri `200 OK` ve `Optimus Prime Aktif!` metnini döndürür. Render'da servis türü **Web Service** olmalıdır; UptimeRobot'a Render servis URL'sini `https://.../health` biçiminde ekleyebilirsin.
+
 ## Gösterilen ölçümler
 
 - **Discord gecikmesi:** Discord Gateway bağlantısının gecikmesi.

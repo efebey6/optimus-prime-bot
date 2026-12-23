@@ -1,7 +1,9 @@
 import asyncio
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 import os
 import sys
+from threading import Thread
 import time
 
 import discord
@@ -24,6 +26,28 @@ SLASH_COMMANDS_SYNCED = False
 intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
+
+
+class HealthRequestHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = "Optimus Prime Aktif!".encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format_string: str, *args):
+        logger.info("HTTP health check: " + format_string, *args)
+
+
+def start_http_server() -> ThreadingHTTPServer:
+    port = int(os.environ.get("PORT", "10000"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthRequestHandler)
+    thread = Thread(target=server.serve_forever, name="health-http-server", daemon=True)
+    thread.start()
+    logger.info("HTTP sağlık sunucusu 0.0.0.0:%s adresinde dinliyor", port)
+    return server
 
 
 def measure_internet_speed() -> dict[str, float]:
@@ -186,4 +210,5 @@ async def ping(ctx: commands.Context):
 if __name__ == "__main__":
     if not TOKEN:
         raise RuntimeError("DISCORD_TOKEN bulunamadı. .env dosyasına bot tokenini ekleyin.")
+    start_http_server()
     bot.run(TOKEN)
