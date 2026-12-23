@@ -157,7 +157,7 @@ async def botbilgi(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(name="yardım", description="Yardım merkezinin mevcut durumunu bildirir.")
+@bot.tree.command(name="yardim", description="Yardım merkezinin mevcut durumunu bildirir.")
 async def yardim(interaction: discord.Interaction):
     await interaction.response.send_message(
         "Yardım sistemi henüz tamamlanmadı. Bu yüzden yetkililere ulaşın."
@@ -231,7 +231,7 @@ async def sunucubilgi(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(name="kullanıcıbilgi", description="Sunucu üyesinin hesap ve rol bilgilerini gösterir.")
+@bot.tree.command(name="kullanici_bilgi", description="Sunucu üyesinin hesap ve rol bilgilerini gösterir.")
 @app_commands.describe(kisi="Bilgileri gösterilecek sunucu üyesi")
 async def kullanici_bilgi(interaction: discord.Interaction, kisi: discord.Member):
     created_timestamp = int(kisi.created_at.timestamp())
