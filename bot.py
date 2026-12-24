@@ -318,6 +318,58 @@ async def kullanici_bilgi(interaction: discord.Interaction, kisi: discord.Member
     await interaction.response.send_message(embed=embed)
 
 
+@bot.tree.command(name="profil", description="Seçilen kişinin profil fotoğrafını gösterir.")
+@app_commands.describe(kisi="Profil fotoğrafı gösterilecek kişi")
+async def profil(interaction: discord.Interaction, kisi: discord.Member):
+    embed = discord.Embed(
+        title=f"{kisi.display_name} — Profil Fotoğrafı",
+        description=f"{kisi.mention} adlı kişinin mevcut profil fotoğrafı:",
+        color=kisi.top_role.color if kisi.top_role.color.value else discord.Color.blurple(),
+    )
+    embed.set_image(url=kisi.display_avatar.replace(size=1024).url)
+    embed.set_footer(text=f"Kullanıcı: {kisi}")
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="hesapyasi", description="Seçilen kişinin Discord hesap yaşını gösterir.")
+@app_commands.describe(kisi="Hesap yaşı gösterilecek kişi")
+async def hesapyasi(interaction: discord.Interaction, kisi: discord.Member):
+    timestamp = int(kisi.created_at.timestamp())
+    embed = discord.Embed(title=f"{kisi.display_name} — Hesap Yaşı", color=discord.Color.blurple())
+    embed.set_thumbnail(url=kisi.display_avatar.url)
+    embed.add_field(name="Hesap açılış tarihi", value=f"<t:{timestamp}:F>", inline=False)
+    embed.add_field(name="Discord hesabı", value=f"<t:{timestamp}:R>", inline=True)
+    embed.add_field(name="Kullanıcı ID", value=f"`{kisi.id}`", inline=True)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="katilim", description="Seçilen kişinin sunucuya katılım tarihini gösterir.")
+@app_commands.describe(kisi="Katılım tarihi gösterilecek kişi")
+async def katilim(interaction: discord.Interaction, kisi: discord.Member):
+    embed = discord.Embed(title=f"{kisi.display_name} — Sunucu Katılımı", color=discord.Color.green())
+    embed.set_thumbnail(url=kisi.display_avatar.url)
+    if kisi.joined_at is None:
+        embed.description = "Bu kişinin sunucuya katılım tarihi alınamadı."
+    else:
+        timestamp = int(kisi.joined_at.timestamp())
+        embed.add_field(name="Sunucuya katılma tarihi", value=f"<t:{timestamp}:F>", inline=False)
+        embed.add_field(name="Katılım süresi", value=f"<t:{timestamp}:R>", inline=True)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="rolerim", description="Seçilen kişinin sunucudaki tüm rollerini gösterir.")
+@app_commands.describe(kisi="Rolleri gösterilecek kişi")
+async def rolerim(interaction: discord.Interaction, kisi: discord.Member):
+    roles = [role.mention for role in reversed(kisi.roles) if not role.is_default()]
+    roles_text = "\n".join(roles) if roles else "Bu kişide özel rol yok."
+    if len(roles_text) > 4000:
+        roles_text = roles_text[:3990] + "…"
+    embed = discord.Embed(title=f"{kisi.display_name} — Roller", description=roles_text, color=discord.Color.gold())
+    embed.set_thumbnail(url=kisi.display_avatar.url)
+    embed.set_footer(text=f"Toplam özel rol: {len(roles)}")
+    await interaction.response.send_message(embed=embed)
+
+
 ROLE_PERMISSION_LABELS = {
     "administrator": "Yönetici",
     "manage_guild": "Sunucuyu Yönet",

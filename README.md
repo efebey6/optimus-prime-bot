@@ -29,6 +29,10 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/uptime`: Botun mevcut süreçte ne kadar süredir çalıştığını gösterir. Bot yeniden başlatılırsa sayaç sıfırlanır.
 - `/sunucubilgi`: Bulunduğun sunucunun sahibi, üye/rol/kanal sayısı, oluşturulma zamanı ve temel ayarlarını gösterir.
 - `/kullanici_bilgi kisi`: Seçilen üyenin hesap açılışını, sunucuya katılımını ve rollerini gösterir.
+- `/profil kisi`: Seçilen kişinin profil fotoğrafını gösterir.
+- `/hesapyasi kisi`: Seçilen kişinin Discord hesabını ne zaman açtığını gösterir.
+- `/katilim kisi`: Seçilen kişinin sunucuya katılım tarihini gösterir.
+- `/rolerim kisi`: Seçilen kişinin sunucudaki tüm rollerini listeler.
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.
