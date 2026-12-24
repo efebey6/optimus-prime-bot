@@ -69,6 +69,12 @@ Sunucuda `/ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 
 Bot aynı kanalda iki kişinin kısa süre içinde karşılıklı konuştuğunu algılarsa, spam yapmamak için sınırlı aralıklarla otomatik bir ship sonucu da gönderebilir. Bu özellik yalnızca eğlence amaçlıdır.
 
+## Bot komut yetkileri
+
+`Primus`, `Lord Megatron`, `Ultra Magnus`, `Ironhide` veya `Jazz` rolüne sahip üyeler botun yetki isteyen tüm komutlarını kullanabilir. Bu rol kontrolü yalnızca botun komut kontrolünü etkiler; Discord’un gerçek rol hiyerarşisi, botun izinleri ve hedef kişinin üst rol kuralları yine geçerlidir.
+
+`🔥 Prime Adayı` rolü ise normal moderatör seviyesinde tutulur. Bu role sahip üyeler yalnızca susturma, yasaklama, atma, mesaj silme ve kanal kilitleme gibi moderasyon işlemlerini kullanabilir; XP yönetimi, duyuru, çekiliş ve oylama gibi sunucu yönetimi komutlarını kullanamaz. Bu, Discord’da role ekstra yüksek izinler vermek yerine bot içinde uygulanan sınırlı bir yetkidir.
+
 Yeni bir kişi sunucuya katıldığında bot `sohbet` kanalına kişiyi etiketleyerek `Hoşgeldin!` mesajı gönderir ve kişiye `🔩 Protoform` rolünü verir. Bu özellik için Discord Developer Portal’da **Server Members Intent** açık olmalı; botun ayrıca **Rolleri Yönet** ve `sohbet` kanalında mesaj gönderme yetkisi bulunmalıdır.
 
 ## XP sistemi

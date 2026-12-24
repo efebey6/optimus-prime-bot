@@ -53,6 +53,21 @@ XP_ROLE_TIERS = (
     (3_500_000, "🏆 Sohbet Patronu"),
 )
 XP_ROLE_NAMES = {name for _, name in XP_ROLE_TIERS}
+FULL_BOT_ACCESS_ROLES = {
+    "primus",
+    "lord megatron",
+    "ultra magnus",
+    "ironhide",
+    "jazz",
+}
+PRIME_CANDIDATE_ROLE = "prime adayı"
+MODERATOR_PERMISSIONS = {
+    "moderate_members",
+    "ban_members",
+    "kick_members",
+    "manage_messages",
+    "manage_channels",
+}
 _NO_LOCK_STATE = object()
 
 
@@ -293,6 +308,19 @@ def is_xp_role_name(role_name: str, tier_name: str) -> bool:
 
 def has_primus_role(member: discord.Member) -> bool:
     return any(role.name.casefold().strip().endswith("primus") for role in member.roles)
+
+
+def has_named_role(member: discord.Member, role_name: str) -> bool:
+    target = role_name.casefold().strip()
+    return any(role.name.casefold().strip().endswith(target) for role in member.roles)
+
+
+def has_full_bot_access(member: discord.Member) -> bool:
+    return any(has_named_role(member, role_name) for role_name in FULL_BOT_ACCESS_ROLES)
+
+
+def has_moderator_role(member: discord.Member) -> bool:
+    return has_named_role(member, PRIME_CANDIDATE_ROLE)
 
 
 async def clear_member_xp_roles(member: discord.Member) -> None:
@@ -969,12 +997,9 @@ async def ilk10(interaction: discord.Interaction):
 
 
 @bot.tree.command(name="xp-ver", description="Bir kişiye XP verir; yalnızca sunucu yöneticileri kullanabilir.")
-@app_commands.default_permissions(manage_guild=True)
 @app_commands.describe(kisi="XP verilecek kişi", miktar="Verilecek pozitif XP miktarı")
 async def xp_ver(interaction: discord.Interaction, kisi: discord.Member, miktar: int):
-    if interaction.guild is None or not (
-        interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator
-    ):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_guild"):
         await interaction.response.send_message("Bu komutu yalnızca sunucuyu yönetme yetkisi olanlar kullanabilir.", ephemeral=True)
         return
     if miktar <= 0:
@@ -1010,11 +1035,13 @@ async def xp_sifirlama(interaction: discord.Interaction, kisi: discord.Member):
 
 def moderation_allowed(interaction: discord.Interaction, permission: str) -> bool:
     user = interaction.user
-    return bool(
-        isinstance(user, discord.Member)
-        and interaction.guild is not None
-        and (getattr(user.guild_permissions, permission, False) or user.guild_permissions.administrator)
-    )
+    if not isinstance(user, discord.Member) or interaction.guild is None:
+        return False
+    if has_full_bot_access(user):
+        return True
+    if has_moderator_role(user) and permission in MODERATOR_PERMISSIONS:
+        return True
+    return bool(getattr(user.guild_permissions, permission, False) or user.guild_permissions.administrator)
 
 
 def can_moderate_member(interaction: discord.Interaction, target: discord.Member) -> bool:
