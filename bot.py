@@ -1076,27 +1076,55 @@ async def duyuru(interaction: discord.Interaction, metin: str):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(name="cekilis-ac", description="XP veya Prime Adayı ödüllü çekiliş başlatır.")
-@app_commands.choices(tur=[
-    app_commands.Choice(name="1. XP", value="xp"),
-    app_commands.Choice(name="2. Prime Adayı", value="prime"),
-])
-@app_commands.choices(miktar=[
-    app_commands.Choice(name="100 XP", value=100),
-    app_commands.Choice(name="500 XP", value=500),
-    app_commands.Choice(name="1.000 XP", value=1000),
-    app_commands.Choice(name="2.500 XP", value=2500),
-    app_commands.Choice(name="5.000 XP", value=5000),
-    app_commands.Choice(name="10.000 XP", value=10000),
-    app_commands.Choice(name="25.000 XP", value=25000),
-])
-@app_commands.describe(tur="Çekiliş ödülü", dakika="Çekiliş süresi (varsayılan 1 dakika)", miktar="XP çekilişinde verilecek miktar")
-async def cekilis_ac(
+async def clear_stale_giveaway(interaction: discord.Interaction, key: tuple[int, int]) -> None:
+    record = ACTIVE_GIVEAWAYS.get(key)
+    if record is None:
+        return
+    task = GIVEAWAY_TASKS.get(key)
+    if task is not None and task.done():
+        ACTIVE_GIVEAWAYS.pop(key, None)
+        GIVEAWAY_TASKS.pop(key, None)
+        return
+    if interaction.channel is None or not record.get("message_id"):
+        return
+    try:
+        await interaction.channel.fetch_message(record["message_id"])
+    except discord.NotFound:
+        await cancel_active_giveaway(interaction, key, "Çekiliş mesajı silindi")
+    except discord.HTTPException:
+        pass
+
+
+async def cancel_active_giveaway(interaction: discord.Interaction, key: tuple[int, int], reason: str) -> dict | None:
+    record = ACTIVE_GIVEAWAYS.pop(key, None)
+    task = GIVEAWAY_TASKS.pop(key, None)
+    if task is not None and not task.done():
+        task.cancel()
+    if record and interaction.channel is not None and record.get("message_id"):
+        view = record.get("view")
+        if view is not None:
+            view.disable_all_items()
+        try:
+            old_message = await interaction.channel.fetch_message(record["message_id"])
+            await old_message.edit(
+                content=f"Çekiliş kapatıldı: {reason}.",
+                embed=None,
+                view=view,
+            )
+        except (discord.NotFound, discord.HTTPException):
+            pass
+    return record
+
+
+cekilis_ac = app_commands.Group(name="cekilis-ac", description="XP veya Prime Adayı çekilişi başlatır.")
+
+
+async def start_giveaway(
     interaction: discord.Interaction,
-    tur: app_commands.Choice[str],
-    miktar: app_commands.Choice[int],
-    dakika: app_commands.Range[int, 1, 1440] = 1,
-):
+    kind: str,
+    xp_amount: int,
+    dakika: int,
+) -> None:
     if interaction.guild is None:
         await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
         return
@@ -1107,21 +1135,23 @@ async def cekilis_ac(
         await interaction.response.send_message("Çekiliş kanalı bulunamadı.", ephemeral=True)
         return
     key = (interaction.guild.id, interaction.channel.id)
+    await clear_stale_giveaway(interaction, key)
     if key in ACTIVE_GIVEAWAYS:
         await interaction.response.send_message("Bu kanalda zaten devam eden bir çekiliş var.", ephemeral=True)
         return
 
     duration_seconds = dakika * 60
-    prize = f"{miktar.value:,} XP".replace(",", ".") if tur.value == "xp" else "Prime Adayı rolü"
+    prize = f"{xp_amount:,} XP".replace(",", ".") if kind == "xp" else "Prime Adayı rolü"
     view = GiveawayView(duration_seconds)
     record = {
         "guild_id": interaction.guild.id,
         "channel_id": interaction.channel.id,
-        "kind": tur.value,
-        "xp_amount": miktar.value,
+        "kind": kind,
+        "xp_amount": xp_amount,
         "duration_seconds": duration_seconds,
         "participants": set(),
         "ended": False,
+        "view": view,
     }
     embed = discord.Embed(
         title="🎉 Çekiliş Başladı!",
@@ -1131,8 +1161,33 @@ async def cekilis_ac(
     embed.set_footer(text=f"Başlatan: {interaction.user}")
     await interaction.response.send_message(embed=embed, view=view)
     message = await interaction.original_response()
+    record["message_id"] = message.id
     ACTIVE_GIVEAWAYS[key] = record
     GIVEAWAY_TASKS[key] = asyncio.create_task(finish_giveaway(record, message, view))
+
+
+@cekilis_ac.command(name="xp", description="Seçilen miktarda XP ödüllü çekiliş başlatır.")
+@app_commands.choices(miktar=[
+    app_commands.Choice(name="100 XP", value=100),
+    app_commands.Choice(name="500 XP", value=500),
+    app_commands.Choice(name="1.000 XP", value=1000),
+    app_commands.Choice(name="2.500 XP", value=2500),
+    app_commands.Choice(name="5.000 XP", value=5000),
+    app_commands.Choice(name="10.000 XP", value=10000),
+    app_commands.Choice(name="25.000 XP", value=25000),
+])
+@app_commands.describe(miktar="Kazanana verilecek XP", dakika="Çekiliş süresi (varsayılan 1 dakika)")
+async def cekilis_xp(interaction: discord.Interaction, miktar: app_commands.Choice[int], dakika: app_commands.Range[int, 1, 1440] = 1):
+    await start_giveaway(interaction, "xp", miktar.value, dakika)
+
+
+@cekilis_ac.command(name="prime", description="Prime Adayı rolü ödüllü çekiliş başlatır.")
+@app_commands.describe(dakika="Çekiliş süresi (varsayılan 1 dakika)")
+async def cekilis_prime(interaction: discord.Interaction, dakika: app_commands.Range[int, 1, 1440] = 1):
+    await start_giveaway(interaction, "prime", 0, dakika)
+
+
+bot.tree.add_command(cekilis_ac)
 
 
 @bot.tree.command(name="cekilis-yenile", description="Son çekilişte yeni bir kazanan seçer.")
@@ -1143,9 +1198,25 @@ async def cekilis_yenile(interaction: discord.Interaction):
     if interaction.channel is None:
         await interaction.response.send_message("Çekiliş kanalı bulunamadı.", ephemeral=True)
         return
-    record = LAST_GIVEAWAYS.get((interaction.guild.id, interaction.channel.id))
+    key = (interaction.guild.id, interaction.channel.id)
+    await clear_stale_giveaway(interaction, key)
+    active_record = ACTIVE_GIVEAWAYS.get(key)
+    record = active_record or LAST_GIVEAWAYS.get(key)
     if not record or not record.get("ended"):
-        await interaction.response.send_message("Bu kanalda yenilenecek tamamlanmış çekiliş yok.", ephemeral=True)
+        if active_record:
+            await cancel_active_giveaway(interaction, key, "Yeni çekiliş başlatıldı")
+            record = active_record
+        else:
+            await interaction.response.send_message("Bu kanalda yenilenecek çekiliş yok.", ephemeral=True)
+            return
+    if record is active_record:
+        await cancel_active_giveaway(interaction, key, "Yeni çekiliş başlatıldı")
+        await start_giveaway(
+            interaction,
+            record["kind"],
+            record["xp_amount"],
+            max(1, int(record["duration_seconds"] / 60)),
+        )
         return
     candidates = [
         interaction.guild.get_member(user_id)
