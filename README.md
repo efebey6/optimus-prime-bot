@@ -38,6 +38,12 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/siralamaxp`: Sunucunun XP sıralamasını gösterir.
 - `/ilk10`: XP sıralamasındaki ilk 10 kişiyi gösterir.
 - `/xp-ver kisi miktar`: Sunucu yönetme yetkisi olan kişilerin seçilen kullanıcıya XP vermesini sağlar.
+- `/sustur kisi saat`: Kişiye belirtilen saat kadar Discord zaman aşımı uygular. Süre 1–672 saat olabilir.
+- `/sustur-kaldir kisi`: Kişinin zaman aşımını kaldırır.
+- `/tam-yasakla kisi`: Kişiyi sunucudan kalıcı olarak yasaklar.
+- `/tam-yasakla-kaldir kisi`: Yasaklı bir kullanıcının sunucu yasağını kaldırır.
+- `/sureli-yasakla kisi sure`: Kişiyi belirtilen saat kadar yasaklar; süre dolunca bot otomatik olarak yasağı kaldırır.
+- `/at kisi`: Kişiyi sunucudan atar.
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.

@@ -1,6 +1,6 @@
 import asyncio
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 import os
@@ -33,6 +33,8 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 PENDING_COIN_GAMES: dict[int, dict[str, int | str]] = {}
 RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
 SHIP_COOLDOWNS: dict[tuple[int, int, int], float] = {}
+TEMP_BAN_TASKS: dict[tuple[int, int], asyncio.Task] = {}
+TEMP_BANS_RESTORED = False
 XP_PER_MESSAGE = 17
 XP_DB_PATH = os.getenv("XP_DB_PATH", "xp.sqlite3")
 XP_ROLE_TIERS = (
@@ -57,6 +59,16 @@ def init_xp_db() -> None:
                 guild_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL,
                 xp INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS temporary_bans (
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                unban_at REAL NOT NULL,
                 PRIMARY KEY (guild_id, user_id)
             )
             """
@@ -95,6 +107,59 @@ def get_xp_leaderboard(guild_id: int, limit: int = 10) -> list[tuple[int, int]]:
             (guild_id, limit),
         ).fetchall()
     return [(int(user_id), int(xp)) for user_id, xp in rows]
+
+
+def save_temporary_ban(guild_id: int, user_id: int, unban_at: float) -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            "INSERT INTO temporary_bans (guild_id, user_id, unban_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(guild_id, user_id) DO UPDATE SET unban_at = excluded.unban_at",
+            (guild_id, user_id, unban_at),
+        )
+        connection.commit()
+
+
+def remove_temporary_ban(guild_id: int, user_id: int) -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            "DELETE FROM temporary_bans WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        )
+        connection.commit()
+
+
+async def unban_after_delay(guild_id: int, user_id: int, unban_at: float) -> None:
+    task_key = (guild_id, user_id)
+    try:
+        await asyncio.sleep(max(0, unban_at - time.time()))
+        guild = bot.get_guild(guild_id)
+        if guild is not None:
+            try:
+                await guild.unban(discord.Object(id=user_id), reason="Süreli yasaklama süresi doldu")
+            except discord.NotFound:
+                pass
+            except discord.HTTPException:
+                logger.exception("Süreli yasaklama kaldırılırken Discord hatası")
+        remove_temporary_ban(guild_id, user_id)
+    except asyncio.CancelledError:
+        raise
+    finally:
+        TEMP_BAN_TASKS.pop(task_key, None)
+
+
+def schedule_temporary_unban(guild_id: int, user_id: int, unban_at: float) -> None:
+    task_key = (guild_id, user_id)
+    old_task = TEMP_BAN_TASKS.get(task_key)
+    if old_task is not None:
+        old_task.cancel()
+    TEMP_BAN_TASKS[task_key] = asyncio.create_task(unban_after_delay(guild_id, user_id, unban_at))
+
+
+async def restore_temporary_bans() -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        rows = connection.execute("SELECT guild_id, user_id, unban_at FROM temporary_bans").fetchall()
+    for guild_id, user_id, unban_at in rows:
+        schedule_temporary_unban(int(guild_id), int(user_id), float(unban_at))
 
 
 def highest_xp_role_name(xp: int) -> str | None:
@@ -194,7 +259,7 @@ def measure_internet_speed() -> dict[str, float]:
 
 @bot.event
 async def on_ready():
-    global SLASH_COMMANDS_SYNCED
+    global SLASH_COMMANDS_SYNCED, TEMP_BANS_RESTORED
     logger.info("Bot hazır: %s (%s)", bot.user, bot.user.id if bot.user else "?")
     if not SLASH_COMMANDS_SYNCED:
         try:
@@ -218,6 +283,9 @@ async def on_ready():
                 logger.error("Temizlenemeyen sunucu sayısı: %s; yeniden denenecek.", len(set(failed_guild_syncs)))
         except discord.HTTPException:
             logger.exception("Slash komutları Discord'da silinip yeniden yayımlanamadı")
+    if not TEMP_BANS_RESTORED:
+        await restore_temporary_bans()
+        TEMP_BANS_RESTORED = True
 
 
 def ship_embed(first: discord.Member, second: discord.Member, automatic: bool = False) -> discord.Embed:
@@ -600,6 +668,145 @@ async def xp_ver(interaction: discord.Interaction, kisi: discord.Member, miktar:
     await interaction.response.send_message(
         f"{kisi.mention} adlı kişiye **{miktar:,} XP** verildi. Yeni toplamı: **{total_xp:,} XP**".replace(",", ".")
     )
+
+
+def moderation_allowed(interaction: discord.Interaction, permission: str) -> bool:
+    user = interaction.user
+    return bool(
+        isinstance(user, discord.Member)
+        and interaction.guild is not None
+        and (getattr(user.guild_permissions, permission, False) or user.guild_permissions.administrator)
+    )
+
+
+def can_moderate_member(interaction: discord.Interaction, target: discord.Member) -> bool:
+    guild = interaction.guild
+    actor = interaction.user
+    bot_member = guild.me if guild else None
+    if guild is None or not isinstance(actor, discord.Member) or target.id == guild.owner_id:
+        return False
+    if actor.id != guild.owner_id and target.top_role >= actor.top_role:
+        return False
+    if bot_member is None or target.top_role >= bot_member.top_role:
+        return False
+    return True
+
+
+@bot.tree.command(name="sustur", description="Bir kişiyi belirtilen saat boyunca susturur.")
+@app_commands.describe(kisi="Susturulacak kişi", saat="Susturma süresi (1-672 saat)")
+async def sustur(interaction: discord.Interaction, kisi: discord.Member, saat: app_commands.Range[int, 1, 672]):
+    if not moderation_allowed(interaction, "moderate_members"):
+        await interaction.response.send_message("Bu komut için Üyelere Zaman Aşımı Uygula yetkisi gerekir.", ephemeral=True)
+        return
+    if not can_moderate_member(interaction, kisi):
+        await interaction.response.send_message("Bu kişiye işlem uygulayamıyorum; rol hiyerarşisini kontrol edin.", ephemeral=True)
+        return
+    try:
+        until = discord.utils.utcnow() + timedelta(hours=saat)
+        await kisi.timeout(until, reason=f"{interaction.user} tarafından {saat} saat susturuldu")
+        await interaction.response.send_message(f"{kisi.mention} **{saat} saat** susturuldu.")
+    except discord.Forbidden:
+        await interaction.response.send_message("Susturma başarısız: botun yetkisini ve rol sırasını kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.response.send_message("Susturma sırasında Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="sustur-kaldir", description="Bir kişinin susturmasını kaldırır.")
+@app_commands.describe(kisi="Susturması kaldırılacak kişi")
+async def sustur_kaldir(interaction: discord.Interaction, kisi: discord.Member):
+    if not moderation_allowed(interaction, "moderate_members"):
+        await interaction.response.send_message("Bu komut için Üyelere Zaman Aşımı Uygula yetkisi gerekir.", ephemeral=True)
+        return
+    if not can_moderate_member(interaction, kisi):
+        await interaction.response.send_message("Bu kişiye işlem uygulayamıyorum; rol hiyerarşisini kontrol edin.", ephemeral=True)
+        return
+    try:
+        await kisi.timeout(None, reason=f"{interaction.user} tarafından susturma kaldırıldı")
+        await interaction.response.send_message(f"{kisi.mention} adlı kişinin susturması kaldırıldı.")
+    except discord.Forbidden:
+        await interaction.response.send_message("Susturma kaldırılamadı: botun yetkisini kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.response.send_message("Susturma kaldırılırken Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="tam-yasakla", description="Bir kişiyi sunucudan kalıcı olarak yasaklar.")
+@app_commands.describe(kisi="Yasaklanacak kişi")
+async def tam_yasakla(interaction: discord.Interaction, kisi: discord.Member):
+    if not moderation_allowed(interaction, "ban_members"):
+        await interaction.response.send_message("Bu komut için Üyeleri Yasakla yetkisi gerekir.", ephemeral=True)
+        return
+    if not can_moderate_member(interaction, kisi):
+        await interaction.response.send_message("Bu kişiyi yasaklayamıyorum; rol hiyerarşisini kontrol edin.", ephemeral=True)
+        return
+    try:
+        await interaction.guild.ban(kisi, delete_message_seconds=0, reason=f"{interaction.user} tarafından yasaklandı")
+        await interaction.response.send_message(f"{kisi.mention} sunucudan kalıcı olarak yasaklandı.")
+    except discord.Forbidden:
+        await interaction.response.send_message("Yasaklama başarısız: botun yetkisini ve rol sırasını kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.response.send_message("Yasaklama sırasında Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="tam-yasakla-kaldir", description="Yasaklı bir kişinin sunucu yasağını kaldırır.")
+@app_commands.describe(kisi="Yasağı kaldırılacak kullanıcı")
+async def tam_yasakla_kaldir(interaction: discord.Interaction, kisi: discord.User):
+    if interaction.guild is None or not moderation_allowed(interaction, "ban_members"):
+        await interaction.response.send_message("Bu komut için Üyeleri Yasakla yetkisi gerekir.", ephemeral=True)
+        return
+    try:
+        await interaction.guild.unban(kisi, reason=f"{interaction.user} tarafından yasak kaldırıldı")
+        remove_temporary_ban(interaction.guild.id, kisi.id)
+        task = TEMP_BAN_TASKS.pop((interaction.guild.id, kisi.id), None)
+        if task is not None:
+            task.cancel()
+        await interaction.response.send_message(f"{kisi.mention} kullanıcısının sunucu yasağı kaldırıldı.")
+    except discord.NotFound:
+        await interaction.response.send_message("Bu kullanıcı bu sunucuda yasaklı görünmüyor.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.response.send_message("Yasak kaldırma başarısız: botun yetkisini kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.response.send_message("Yasak kaldırılırken Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="sureli-yasakla", description="Bir kişiyi belirtilen saat boyunca yasaklar.")
+@app_commands.describe(kisi="Yasaklanacak kişi", sure="Yasak süresi (saat)")
+async def sureli_yasakla(interaction: discord.Interaction, kisi: discord.Member, sure: app_commands.Range[int, 1, 8760]):
+    if not moderation_allowed(interaction, "ban_members"):
+        await interaction.response.send_message("Bu komut için Üyeleri Yasakla yetkisi gerekir.", ephemeral=True)
+        return
+    if not can_moderate_member(interaction, kisi):
+        await interaction.response.send_message("Bu kişiyi yasaklayamıyorum; rol hiyerarşisini kontrol edin.", ephemeral=True)
+        return
+    try:
+        unban_at = time.time() + sure * 3600
+        await interaction.guild.ban(kisi, delete_message_seconds=0, reason=f"{interaction.user} tarafından {sure} saat süreli yasak")
+        save_temporary_ban(interaction.guild.id, kisi.id, unban_at)
+        schedule_temporary_unban(interaction.guild.id, kisi.id, unban_at)
+        await interaction.response.send_message(
+            f"{kisi.mention} **{sure} saat** süreyle yasaklandı. Bitiş: <t:{int(unban_at)}:R>"
+        )
+    except discord.Forbidden:
+        await interaction.response.send_message("Süreli yasaklama başarısız: botun yetkisini ve rol sırasını kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.response.send_message("Süreli yasaklama sırasında Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="at", description="Bir kişiyi sunucudan atar.")
+@app_commands.describe(kisi="Sunucudan atılacak kişi")
+async def at(interaction: discord.Interaction, kisi: discord.Member):
+    if not moderation_allowed(interaction, "kick_members"):
+        await interaction.response.send_message("Bu komut için Üyeleri At yetkisi gerekir.", ephemeral=True)
+        return
+    if not can_moderate_member(interaction, kisi):
+        await interaction.response.send_message("Bu kişiyi atamıyorum; rol hiyerarşisini kontrol edin.", ephemeral=True)
+        return
+    try:
+        await interaction.guild.kick(kisi, reason=f"{interaction.user} tarafından atıldı")
+        await interaction.response.send_message(f"{kisi.mention} sunucudan atıldı.")
+    except discord.Forbidden:
+        await interaction.response.send_message("Atma başarısız: botun yetkisini ve rol sırasını kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.response.send_message("Atma sırasında Discord hatası oluştu.", ephemeral=True)
 
 
 ROLE_PERMISSION_LABELS = {
