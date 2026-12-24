@@ -71,7 +71,7 @@ Bot aynı kanalda iki kişinin kısa süre içinde karşılıklı konuştuğunu 
 
 ## Bot komut yetkileri
 
-`Primus`, `🔱 Lord Megatron`, `💠 Ultra Magnus`, `🧨 Ironhide` veya `🎧 Jazz` rolüne sahip üyeler botun yetki isteyen tüm komutlarını kullanabilir. Bu rol kontrolü yalnızca botun komut kontrolünü etkiler; Discord’un gerçek rol hiyerarşisi, botun izinleri ve hedef kişinin üst rol kuralları yine geçerlidir.
+`👑 Primus`, `🔱 Lord Megatron`, `💠 Ultra Magnus`, `🧨 Ironhide` veya `🎧 Jazz` rolüne sahip üyeler botun yetki isteyen tüm komutlarını kullanabilir. Bu rol kontrolü yalnızca botun komut kontrolünü etkiler; Discord’un gerçek rol hiyerarşisi, botun izinleri ve hedef kişinin üst rol kuralları yine geçerlidir.
 
 `🔥 Prime Adayı` ve `🗡️ Moderatör Adayı` rolleri normal moderatör seviyesinde tutulur. Bu role sahip üyeler susturma, yasaklama, atma, mesaj silme ve kanal kilitleme gibi moderasyon işlemlerini kullanabilir; XP yönetimi, duyuru, çekiliş ve oylama gibi sunucu yönetimi komutlarını kullanamaz.
 
@@ -95,7 +95,7 @@ Bot, bot olmayan kullanıcıların sunucudaki her mesajına **17 XP** verir. XP 
 
 Yeni bir XP seviyesi alınca eski sohbet XP rolleri kaldırılır ve yalnızca en yüksek seviye bırakılır. Botun **Rolleri Yönet** yetkisi olmalı ve bot rolü verilecek sohbet rollerinin üstünde bulunmalıdır; roller yoksa bot ilk ihtiyaç olduğunda oluşturmayı dener.
 
-`Primus` rolüne sahip kullanıcılar sohbet mesajlarından XP kazanmaz, sohbet XP rolü almaz ve `seviye-log` kanalına seviye bildirimi gönderilmez.
+`👑 Primus` rolüne sahip kullanıcılar sohbet mesajlarından XP kazanmaz, sohbet XP rolü almaz ve `seviye-log` kanalına seviye bildirimi gönderilmez.
 
 Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
 

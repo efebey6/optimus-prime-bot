@@ -53,8 +53,9 @@ XP_ROLE_TIERS = (
     (3_500_000, "🏆 Sohbet Patronu"),
 )
 XP_ROLE_NAMES = {name for _, name in XP_ROLE_TIERS}
+PRIMUS_ROLE = "👑 primus"
 FULL_BOT_ACCESS_ROLES = {
-    "primus",
+    PRIMUS_ROLE,
     "🔱 lord megatron",
     "💠 ultra magnus",
     "🧨 ironhide",
@@ -311,7 +312,7 @@ def is_xp_role_name(role_name: str, tier_name: str) -> bool:
 
 
 def has_primus_role(member: discord.Member) -> bool:
-    return any(role.name.casefold().strip().endswith("primus") for role in member.roles)
+    return has_named_role(member, PRIMUS_ROLE)
 
 
 def has_named_role(member: discord.Member, role_name: str) -> bool:
