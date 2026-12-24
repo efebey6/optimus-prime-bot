@@ -87,6 +87,17 @@ def init_xp_db() -> None:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS giveaway_entries (
+                guild_id INTEGER NOT NULL,
+                channel_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                PRIMARY KEY (message_id, user_id)
+            )
+            """
+        )
         connection.commit()
 
 
@@ -167,6 +178,24 @@ def remove_channel_lock_state(channel_id: int) -> None:
     with sqlite3.connect(XP_DB_PATH) as connection:
         connection.execute("DELETE FROM channel_lock_states WHERE channel_id = ?", (channel_id,))
         connection.commit()
+
+
+def save_giveaway_entry(guild_id: int, channel_id: int, message_id: int, user_id: int) -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO giveaway_entries (guild_id, channel_id, message_id, user_id) VALUES (?, ?, ?, ?)",
+            (guild_id, channel_id, message_id, user_id),
+        )
+        connection.commit()
+
+
+def get_giveaway_entries(message_id: int) -> set[int]:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        rows = connection.execute(
+            "SELECT user_id FROM giveaway_entries WHERE message_id = ?",
+            (message_id,),
+        ).fetchall()
+    return {int(row[0]) for row in rows}
 
 
 async def unban_after_delay(guild_id: int, user_id: int, unban_at: float) -> None:
@@ -439,6 +468,13 @@ class GiveawayView(discord.ui.View):
             await interaction.response.send_message("Bu çekilişe zaten katıldın.", ephemeral=True)
             return
         self.participants.add(interaction.user.id)
+        if interaction.guild is not None and interaction.channel is not None and interaction.message is not None:
+            save_giveaway_entry(
+                interaction.guild.id,
+                interaction.channel.id,
+                interaction.message.id,
+                interaction.user.id,
+            )
         await interaction.response.send_message("Çekilişe katıldın. Bol şans!", ephemeral=True)
 
 
@@ -446,6 +482,16 @@ def disable_view_items(view: discord.ui.View) -> None:
     for item in view.children:
         if hasattr(item, "disabled"):
             item.disabled = True
+
+
+async def resolve_guild_member(guild: discord.Guild, user_id: int) -> discord.Member | None:
+    member = guild.get_member(user_id)
+    if member is not None:
+        return member
+    try:
+        return await guild.fetch_member(user_id)
+    except (discord.NotFound, discord.HTTPException):
+        return None
 
 
 class VoteView(discord.ui.View):
@@ -495,7 +541,13 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
         await asyncio.sleep(record["duration_seconds"])
         disable_view_items(view)
         guild = message.guild
-        candidates = [guild.get_member(user_id) for user_id in view.participants] if guild else []
+        participant_ids = set(view.participants) | get_giveaway_entries(message.id)
+        candidates = []
+        if guild is not None:
+            for user_id in participant_ids:
+                member = await resolve_guild_member(guild, user_id)
+                if member is not None:
+                    candidates.append(member)
         candidates = [member for member in candidates if member is not None and not member.bot]
         record["participants"] = {member.id for member in candidates}
         record["ended"] = True
@@ -1122,6 +1174,7 @@ async def cancel_active_giveaway(interaction: discord.Interaction, key: tuple[in
     if task is not None and not task.done():
         task.cancel()
     if record and interaction.channel is not None and record.get("message_id"):
+        record["participants"] = set(record.get("participants", set())) | get_giveaway_entries(record["message_id"])
         view = record.get("view")
         if view is not None:
             disable_view_items(view)
