@@ -34,6 +34,10 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/katilim kisi`: Seçilen kişinin sunucuya katılım tarihini gösterir.
 - `/rolerim kisi`: Seçilen kişinin sunucudaki tüm rollerini listeler.
 - `/madalyalarim kisi`: Yalnızca özel madalya listesindeki rolleri gösterir; başka roller gösterilmez.
+- `/xp kisi`: Seçilen kişinin toplam XP’sini ve mevcut XP rolünü gösterir.
+- `/siralamaxp`: Sunucunun XP sıralamasını gösterir.
+- `/ilk10`: XP sıralamasındaki ilk 10 kişiyi gösterir.
+- `/xp-ver kisi miktar`: Sunucu yönetme yetkisi olan kişilerin seçilen kullanıcıya XP vermesini sağlar.
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.
@@ -46,6 +50,22 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/soz`: Rastgele güzel ve havalı bir söz gönderir.
 
 Bot aynı kanalda iki kişinin kısa süre içinde karşılıklı konuştuğunu algılarsa, spam yapmamak için sınırlı aralıklarla otomatik bir ship sonucu da gönderebilir. Bu özellik yalnızca eğlence amaçlıdır.
+
+## XP sistemi
+
+Bot, bot olmayan kullanıcıların sunucudaki her mesajına **17 XP** verir. XP verileri `xp.sqlite3` dosyasında sunucu ve kullanıcı bazında saklanır. XP eşikleri ve otomatik verilen sohbet rolleri şöyledir:
+
+- 2.500 XP — `Sohbet 5+`
+- 8.500 XP — `Sohbet 10+`
+- 25.000 XP — `Sohbet 20+`
+- 45.000 XP — `📶 Sohbet 25+`
+- 200.000 XP — `⚔️ Sohbet 60+`
+- 550.000 XP — `⚡ Sohbet 100+`
+- 1.200.000 XP — `🔥 Sohbet 150+`
+- 2.200.000 XP — `🌌 Sohbet 200+`
+- 3.500.000 XP — `🏆 Sohbet Patronu`
+
+Yeni bir XP seviyesi alınca eski sohbet XP rolleri kaldırılır ve yalnızca en yüksek seviye bırakılır. Botun **Rolleri Yönet** yetkisi olmalı ve bot rolü verilecek sohbet rollerinin üstünde bulunmalıdır; roller yoksa bot ilk ihtiyaç olduğunda oluşturmayı dener.
 
 Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
 

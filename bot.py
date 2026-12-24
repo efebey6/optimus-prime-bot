@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 import os
 import random
+import sqlite3
 import sys
 from threading import Thread
 import time
@@ -32,6 +33,127 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 PENDING_COIN_GAMES: dict[int, dict[str, int | str]] = {}
 RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
 SHIP_COOLDOWNS: dict[tuple[int, int, int], float] = {}
+XP_PER_MESSAGE = 17
+XP_DB_PATH = os.getenv("XP_DB_PATH", "xp.sqlite3")
+XP_ROLE_TIERS = (
+    (2_500, "Sohbet 5+"),
+    (8_500, "Sohbet 10+"),
+    (25_000, "Sohbet 20+"),
+    (45_000, "📶 Sohbet 25+"),
+    (200_000, "⚔️ Sohbet 60+"),
+    (550_000, "⚡ Sohbet 100+"),
+    (1_200_000, "🔥 Sohbet 150+"),
+    (2_200_000, "🌌 Sohbet 200+"),
+    (3_500_000, "🏆 Sohbet Patronu"),
+)
+XP_ROLE_NAMES = {name for _, name in XP_ROLE_TIERS}
+
+
+def init_xp_db() -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_xp (
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                xp INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (guild_id, user_id)
+            )
+            """
+        )
+        connection.commit()
+
+
+def change_xp(guild_id: int, user_id: int, amount: int) -> int:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            "INSERT INTO user_xp (guild_id, user_id, xp) VALUES (?, ?, MAX(0, ?)) "
+            "ON CONFLICT(guild_id, user_id) DO UPDATE SET xp = MAX(0, user_xp.xp + excluded.xp)",
+            (guild_id, user_id, amount),
+        )
+        row = connection.execute(
+            "SELECT xp FROM user_xp WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def get_user_xp(guild_id: int, user_id: int) -> int:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        row = connection.execute(
+            "SELECT xp FROM user_xp WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def get_xp_leaderboard(guild_id: int, limit: int = 10) -> list[tuple[int, int]]:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        rows = connection.execute(
+            "SELECT user_id, xp FROM user_xp WHERE guild_id = ? AND xp > 0 "
+            "ORDER BY xp DESC, user_id ASC LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()
+    return [(int(user_id), int(xp)) for user_id, xp in rows]
+
+
+def highest_xp_role_name(xp: int) -> str | None:
+    current = None
+    for required_xp, role_name in XP_ROLE_TIERS:
+        if xp >= required_xp:
+            current = role_name
+        else:
+            break
+    return current
+
+
+def is_xp_role_name(role_name: str, tier_name: str) -> bool:
+    normalized = role_name.casefold().strip()
+    target = tier_name.casefold().strip()
+    return normalized in {target, f"{target} rolü"}
+
+
+async def update_xp_role(member: discord.Member, xp: int) -> None:
+    target_name = highest_xp_role_name(xp)
+    current_xp_roles = [
+        role for role in member.roles
+        if any(is_xp_role_name(role.name, tier_name) for tier_name in XP_ROLE_NAMES)
+    ]
+    target_role = next(
+        (
+            role for role in member.guild.roles
+            if target_name and is_xp_role_name(role.name, target_name)
+        ),
+        None,
+    )
+
+    if target_name and target_role is None:
+        try:
+            target_role = await member.guild.create_role(name=target_name, reason="XP seviyesi rolü oluşturuluyor")
+        except discord.Forbidden:
+            logger.warning("XP rolü oluşturulamadı; botun Rolleri Yönet yetkisi yok: %s", target_name)
+            return
+        except discord.HTTPException:
+            logger.exception("XP rolü oluşturulurken Discord hatası: %s", target_name)
+            return
+
+    roles_to_remove = [role for role in current_xp_roles if role != target_role]
+    if target_role is not None and target_role not in member.roles:
+        try:
+            await member.add_roles(target_role, reason="XP seviyesi ödülü")
+        except discord.Forbidden:
+            logger.warning("XP rolü verilemedi; bot rol hiyerarşisini veya yetkilerini kontrol edin.")
+            return
+        except discord.HTTPException:
+            logger.exception("XP rolü verilirken Discord hatası")
+            return
+    if roles_to_remove:
+        try:
+            await member.remove_roles(*roles_to_remove, reason="Daha yüksek XP rolüne geçildi")
+        except discord.Forbidden:
+            logger.warning("Eski XP rolleri kaldırılamadı; bot rol hiyerarşisini kontrol edin.")
+        except discord.HTTPException:
+            logger.exception("Eski XP rolleri kaldırılırken Discord hatası")
 
 
 class HealthRequestHandler(BaseHTTPRequestHandler):
@@ -410,6 +532,76 @@ async def madalyalarim(interaction: discord.Interaction, kisi: discord.Member):
     await interaction.response.send_message(embed=embed)
 
 
+def xp_leaderboard_embed(guild: discord.Guild, limit: int) -> discord.Embed:
+    rows = get_xp_leaderboard(guild.id, limit)
+    if not rows:
+        description = "Henüz XP kazanan kimse yok. Sohbete başlayın!"
+    else:
+        lines = []
+        for position, (user_id, xp) in enumerate(rows, start=1):
+            member = guild.get_member(user_id)
+            name = member.mention if member else f"<@{user_id}>"
+            lines.append(f"**{position}.** {name} — **{xp:,} XP**".replace(",", "."))
+        description = "\n".join(lines)
+    return discord.Embed(
+        title=f"{guild.name} — XP Sıralaması",
+        description=description,
+        color=discord.Color.orange(),
+    )
+
+
+@bot.tree.command(name="xp", description="Seçilen kişinin toplam XP miktarını gösterir.")
+@app_commands.describe(kisi="XP'si gösterilecek kişi")
+async def xp(interaction: discord.Interaction, kisi: discord.Member):
+    total_xp = get_user_xp(interaction.guild.id, kisi.id) if interaction.guild else 0
+    current_role = highest_xp_role_name(total_xp) or "Henüz XP seviyesi yok"
+    next_tier = next(((required, name) for required, name in XP_ROLE_TIERS if total_xp < required), None)
+    next_text = f"Sonraki seviye: **{next_tier[1]}** için `{next_tier[0] - total_xp:,}` XP kaldı.".replace(",", ".") if next_tier else "En yüksek XP seviyesine ulaştı!"
+    embed = discord.Embed(title=f"{kisi.display_name} — XP Bilgisi", color=discord.Color.orange())
+    embed.set_thumbnail(url=kisi.display_avatar.url)
+    embed.add_field(name="Toplam XP", value=f"**{total_xp:,} XP**".replace(",", "."), inline=True)
+    embed.add_field(name="XP rolü", value=current_role, inline=True)
+    embed.add_field(name="İlerleme", value=next_text, inline=False)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="siralamaxp", description="Sunucunun XP sıralamasını gösterir.")
+async def siralamaxp(interaction: discord.Interaction):
+    if interaction.guild is None:
+        await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
+        return
+    await interaction.response.send_message(embed=xp_leaderboard_embed(interaction.guild, 20))
+
+
+@bot.tree.command(name="ilk10", description="XP sıralamasındaki ilk 10 kişiyi gösterir.")
+async def ilk10(interaction: discord.Interaction):
+    if interaction.guild is None:
+        await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
+        return
+    embed = xp_leaderboard_embed(interaction.guild, 10)
+    embed.title = f"{interaction.guild.name} — XP İlk 10"
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="xp-ver", description="Bir kişiye XP verir; yalnızca sunucu yöneticileri kullanabilir.")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(kisi="XP verilecek kişi", miktar="Verilecek pozitif XP miktarı")
+async def xp_ver(interaction: discord.Interaction, kisi: discord.Member, miktar: int):
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("Bu komutu yalnızca sunucuyu yönetme yetkisi olanlar kullanabilir.", ephemeral=True)
+        return
+    if miktar <= 0:
+        await interaction.response.send_message("XP miktarı 0'dan büyük olmalı.", ephemeral=True)
+        return
+    total_xp = change_xp(interaction.guild.id, kisi.id, miktar)
+    await update_xp_role(kisi, total_xp)
+    await interaction.response.send_message(
+        f"{kisi.mention} adlı kişiye **{miktar:,} XP** verildi. Yeni toplamı: **{total_xp:,} XP**".replace(",", ".")
+    )
+
+
 ROLE_PERMISSION_LABELS = {
     "administrator": "Yönetici",
     "manage_guild": "Sunucuyu Yönet",
@@ -685,6 +877,9 @@ async def ping(ctx: commands.Context):
 async def on_message(message: discord.Message):
     if message.author.bot:
         return
+    if message.guild is not None and isinstance(message.author, discord.Member):
+        total_xp = change_xp(message.guild.id, message.author.id, XP_PER_MESSAGE)
+        await update_xp_role(message.author, total_xp)
     await maybe_auto_ship(message)
     await bot.process_commands(message)
 
@@ -692,5 +887,6 @@ async def on_message(message: discord.Message):
 if __name__ == "__main__":
     if not TOKEN:
         raise RuntimeError("DISCORD_TOKEN bulunamadı. .env dosyasına bot tokenini ekleyin.")
+    init_xp_db()
     start_http_server()
     bot.run(TOKEN)
