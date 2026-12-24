@@ -55,10 +55,10 @@ XP_ROLE_TIERS = (
 XP_ROLE_NAMES = {name for _, name in XP_ROLE_TIERS}
 FULL_BOT_ACCESS_ROLES = {
     "primus",
-    "lord megatron",
-    "ultra magnus",
-    "ironhide",
-    "jazz",
+    "🔱 lord megatron",
+    "💠 ultra magnus",
+    "🧨 ironhide",
+    "🎧 jazz",
 }
 MODERATOR_CANDIDATE_ROLES = {
     "prime adayı",
