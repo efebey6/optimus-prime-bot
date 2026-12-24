@@ -508,7 +508,7 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
         LAST_GIVEAWAYS[key] = record
 
         if not candidates:
-            embed = discord.Embed(title="Çekiliş Sona Erdi", description="Katılan olmadığı için kazanan çıkmadı.", color=discord.Color.red())
+            await message.channel.send("Çekiliş sona erdi; katılan olmadığı için kazanan çıkmadı.")
         else:
             winner = random.choice(candidates)
             try:
@@ -516,22 +516,12 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
             except Exception:
                 logger.exception("Çekiliş ödülü verilirken beklenmeyen hata")
                 prize_text = "Ödül verilirken beklenmeyen bir hata oluştu; bot yetkilerini kontrol edin."
-            embed = discord.Embed(
-                title="Çekiliş Sona Erdi!",
-                description=f"Kazanan: {winner.mention}\nÖdül: {prize_text}",
-                color=discord.Color.gold(),
-            )
             record["last_winner_id"] = winner.id
-            record["result_text"] = f"🎉 Çekiliş kazananı: {winner.mention}\nÖdül: {prize_text}"
-        try:
-            await message.edit(embed=embed, view=view)
-        except Exception:
-            logger.exception("Çekiliş sonucu başlangıç mesajına yazılamadı")
-            if guild is not None:
-                try:
-                    await message.channel.send(embed=embed)
-                except Exception:
-                    logger.exception("Çekiliş sonucu yeni mesaj olarak da gönderilemedi")
+            record["result_text"] = (
+                f"🎉 Tebrikler {winner.mention}! Çekilişi kazandınız.\n"
+                f"Ödülünüz en yakın zamanda verilecek: {prize_text}"
+            )
+            await message.channel.send(record["result_text"])
     except asyncio.CancelledError:
         raise
     except Exception:
