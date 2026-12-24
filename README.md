@@ -48,6 +48,11 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/tam-sil`: Mevcut kanaldaki erişilebilir mesajları temizler. Discord’un 14 günden eski mesaj toplu silme kısıtları geçerlidir.
 - `/kilitle`: Sunucudaki yazı kanallarını yöneticiler dışındaki kullanıcılara kapatır.
 - `/kilit-ac`: Sunucudaki yazı kanallarının kilidini kaldırır ve önceki yazma ayarlarını geri yükler.
+- `/duyuru metin`: Sunucuda embed biçiminde duyuru yayımlar.
+- `/cekilis-ac tur`: `1. XP` veya `2. Prime Adayı` ödüllü, butonla katılınan çekiliş başlatır. XP miktarı ve süre isteğe bağlıdır.
+- `/cekilis-yenile`: Son tamamlanan çekilişte, aynı katılımcılar arasından yeni kazanan seçer.
+- `/oylama metin`: Onay ve Red butonlarıyla oylama başlatır.
+- `/uye-sayisi`: Sunucudaki toplam üye, insan ve bot sayılarını gösterir.
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.

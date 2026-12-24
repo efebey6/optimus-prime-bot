@@ -35,6 +35,8 @@ RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
 SHIP_COOLDOWNS: dict[tuple[int, int, int], float] = {}
 TEMP_BAN_TASKS: dict[tuple[int, int], asyncio.Task] = {}
 TEMP_BANS_RESTORED = False
+ACTIVE_GIVEAWAYS: dict[tuple[int, int], dict] = {}
+LAST_GIVEAWAYS: dict[tuple[int, int], dict] = {}
 XP_PER_MESSAGE = 17
 XP_DB_PATH = os.getenv("XP_DB_PATH", "xp.sqlite3")
 XP_ROLE_TIERS = (
@@ -402,6 +404,110 @@ def format_duration(total_seconds: int) -> str:
         parts.append(f"{minutes} dakika")
     parts.append(f"{seconds} saniye")
     return ", ".join(parts)
+
+
+class GiveawayView(discord.ui.View):
+    def __init__(self, duration_seconds: int):
+        super().__init__(timeout=duration_seconds)
+        self.participants: set[int] = set()
+
+    @discord.ui.button(label="Çekilişe Katıl", style=discord.ButtonStyle.green, emoji="🎉")
+    async def join_giveaway(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.bot:
+            await interaction.response.send_message("Botlar çekilişe katılamaz.", ephemeral=True)
+            return
+        if interaction.user.id in self.participants:
+            await interaction.response.send_message("Bu çekilişe zaten katıldın.", ephemeral=True)
+            return
+        self.participants.add(interaction.user.id)
+        await interaction.response.send_message("Çekilişe katıldın. Bol şans!", ephemeral=True)
+
+
+class VoteView(discord.ui.View):
+    def __init__(self, duration_seconds: int):
+        super().__init__(timeout=duration_seconds)
+        self.approvers: set[int] = set()
+        self.rejecters: set[int] = set()
+
+    async def register_vote(self, interaction: discord.Interaction, approve: bool) -> None:
+        self.approvers.discard(interaction.user.id)
+        self.rejecters.discard(interaction.user.id)
+        (self.approvers if approve else self.rejecters).add(interaction.user.id)
+        choice = "Onay" if approve else "Red"
+        await interaction.response.send_message(f"Oyun kaydedildi: **{choice}**", ephemeral=True)
+
+    @discord.ui.button(label="Onay!", style=discord.ButtonStyle.green, emoji="✅")
+    async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.register_vote(interaction, True)
+
+    @discord.ui.button(label="Red!", style=discord.ButtonStyle.red, emoji="❌")
+    async def reject(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self.register_vote(interaction, False)
+
+
+async def award_giveaway_prize(record: dict, winner: discord.Member) -> str:
+    if record["kind"] == "xp":
+        total_xp = change_xp(winner.guild.id, winner.id, record["xp_amount"])
+        await update_xp_role(winner, total_xp)
+        return f"**{record['xp_amount']:,} XP** kazandı. Yeni toplamı: **{total_xp:,} XP**".replace(",", ".")
+
+    role_name = "Prime Adayı"
+    role = discord.utils.get(winner.guild.roles, name=role_name)
+    if role is None:
+        try:
+            role = await winner.guild.create_role(name=role_name, reason="Prime Adayı çekiliş ödülü")
+        except discord.Forbidden:
+            return "`Prime Adayı` rolü verilemedi; botun Rolleri Yönet yetkisini kontrol edin."
+        except discord.HTTPException:
+            return "Prime Adayı rolü oluşturulurken Discord hatası oluştu."
+    try:
+        await winner.add_roles(role, reason="Prime Adayı çekiliş ödülü")
+        return "**Prime Adayı** rolünü kazandı."
+    except discord.Forbidden:
+        return "Prime Adayı rolü verilemedi; bot rolünün rol hiyerarşisini kontrol edin."
+    except discord.HTTPException:
+        return "Prime Adayı rolü verilirken Discord hatası oluştu."
+
+
+async def finish_giveaway(record: dict, message: discord.Message, view: GiveawayView) -> None:
+    await asyncio.sleep(record["duration_seconds"])
+    view.disable_all_items()
+    guild = message.guild
+    candidates = [guild.get_member(user_id) for user_id in view.participants] if guild else []
+    candidates = [member for member in candidates if member is not None and not member.bot]
+    record["participants"] = {member.id for member in candidates}
+    record["ended"] = True
+    ACTIVE_GIVEAWAYS.pop((guild.id, message.channel.id), None)
+    LAST_GIVEAWAYS[(guild.id, message.channel.id)] = record
+
+    if not candidates:
+        embed = discord.Embed(title="Çekiliş Sona Erdi", description="Katılan olmadığı için kazanan çıkmadı.", color=discord.Color.red())
+    else:
+        winner = random.choice(candidates)
+        prize_text = await award_giveaway_prize(record, winner)
+        embed = discord.Embed(
+            title="Çekiliş Sona Erdi!",
+            description=f"Kazanan: {winner.mention}\nÖdül: {prize_text}",
+            color=discord.Color.gold(),
+        )
+        record["last_winner_id"] = winner.id
+    await message.edit(embed=embed, view=view)
+
+
+async def finish_vote(message: discord.Message, view: VoteView, duration_seconds: int) -> None:
+    await asyncio.sleep(duration_seconds)
+    view.disable_all_items()
+    total = len(view.approvers) + len(view.rejecters)
+    result = "Onay kazandı!" if len(view.approvers) > len(view.rejecters) else "Red kazandı!" if len(view.rejecters) > len(view.approvers) else "Oylama berabere kaldı."
+    embed = discord.Embed(
+        title="Oylama Sona Erdi",
+        description=result,
+        color=discord.Color.green() if len(view.approvers) > len(view.rejecters) else discord.Color.red(),
+    )
+    embed.add_field(name="Onay", value=str(len(view.approvers)), inline=True)
+    embed.add_field(name="Red", value=str(len(view.rejecters)), inline=True)
+    embed.add_field(name="Toplam oy", value=str(total), inline=True)
+    await message.edit(embed=embed, view=view)
 
 
 @bot.tree.command(name="botbilgi", description="Botun kimlik, çalışma ve teknik bilgilerini gösterir.")
@@ -935,6 +1041,127 @@ async def kilit_ac(interaction: discord.Interaction):
     if failed_count:
         result += f" **{failed_count}** kanalda işlem yapılamadı."
     await interaction.followup.send(result, ephemeral=True)
+
+
+@bot.tree.command(name="duyuru", description="Sunucuda duyuru yayımlar.")
+@app_commands.describe(metin="Duyuru metni")
+async def duyuru(interaction: discord.Interaction, metin: str):
+    if not moderation_allowed(interaction, "manage_guild"):
+        await interaction.response.send_message("Bu komut için Sunucuyu Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    embed = discord.Embed(title="📢 Duyuru", description=metin, color=discord.Color.blue(), timestamp=discord.utils.utcnow())
+    embed.set_footer(text=f"Duyuran: {interaction.user}")
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="cekilis-ac", description="XP veya Prime Adayı ödüllü çekiliş başlatır.")
+@app_commands.choices(tur=[
+    app_commands.Choice(name="1. XP", value="xp"),
+    app_commands.Choice(name="2. Prime Adayı", value="prime"),
+])
+@app_commands.describe(tur="Çekiliş ödülü", dakika="Çekiliş süresi (varsayılan 1 dakika)", xp_odulu="XP çekilişinde verilecek XP")
+async def cekilis_ac(
+    interaction: discord.Interaction,
+    tur: app_commands.Choice[str],
+    dakika: app_commands.Range[int, 1, 1440] = 1,
+    xp_odulu: app_commands.Range[int, 100, 1_000_000] = 1000,
+):
+    if interaction.guild is None:
+        await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
+        return
+    if not moderation_allowed(interaction, "manage_guild"):
+        await interaction.response.send_message("Bu komut için Sunucuyu Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    if interaction.channel is None:
+        await interaction.response.send_message("Çekiliş kanalı bulunamadı.", ephemeral=True)
+        return
+    key = (interaction.guild.id, interaction.channel.id)
+    if key in ACTIVE_GIVEAWAYS:
+        await interaction.response.send_message("Bu kanalda zaten devam eden bir çekiliş var.", ephemeral=True)
+        return
+
+    duration_seconds = dakika * 60
+    prize = f"{xp_odulu:,} XP".replace(",", ".") if tur.value == "xp" else "Prime Adayı rolü"
+    view = GiveawayView(duration_seconds)
+    record = {
+        "guild_id": interaction.guild.id,
+        "channel_id": interaction.channel.id,
+        "kind": tur.value,
+        "xp_amount": xp_odulu,
+        "duration_seconds": duration_seconds,
+        "participants": set(),
+        "ended": False,
+    }
+    embed = discord.Embed(
+        title="🎉 Çekiliş Başladı!",
+        description=f"Ödül: **{prize}**\nKatılmak için aşağıdaki butona bas!\n\nSüre: **{dakika} dakika**",
+        color=discord.Color.gold(),
+    )
+    embed.set_footer(text=f"Başlatan: {interaction.user}")
+    await interaction.response.send_message(embed=embed, view=view)
+    message = await interaction.original_response()
+    ACTIVE_GIVEAWAYS[key] = record
+    asyncio.create_task(finish_giveaway(record, message, view))
+
+
+@bot.tree.command(name="cekilis-yenile", description="Son çekilişte yeni bir kazanan seçer.")
+async def cekilis_yenile(interaction: discord.Interaction):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_guild"):
+        await interaction.response.send_message("Bu komut için Sunucuyu Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    if interaction.channel is None:
+        await interaction.response.send_message("Çekiliş kanalı bulunamadı.", ephemeral=True)
+        return
+    record = LAST_GIVEAWAYS.get((interaction.guild.id, interaction.channel.id))
+    if not record or not record.get("ended"):
+        await interaction.response.send_message("Bu kanalda yenilenecek tamamlanmış çekiliş yok.", ephemeral=True)
+        return
+    candidates = [
+        interaction.guild.get_member(user_id)
+        for user_id in record.get("participants", set())
+        if user_id != record.get("last_winner_id")
+    ]
+    candidates = [member for member in candidates if member is not None and not member.bot]
+    if not candidates:
+        await interaction.response.send_message("Yeni kazanan seçmek için yeterli farklı katılımcı yok.", ephemeral=True)
+        return
+    winner = random.choice(candidates)
+    prize_text = await award_giveaway_prize(record, winner)
+    record["last_winner_id"] = winner.id
+    await interaction.response.send_message(f"🎉 Çekiliş yenilendi! Yeni kazanan: {winner.mention}\nÖdül: {prize_text}")
+
+
+@bot.tree.command(name="oylama", description="Onay ve Red seçenekli oylama başlatır.")
+@app_commands.describe(metin="Oylanacak konu", dakika="Oylama süresi (varsayılan 5 dakika)")
+async def oylama(interaction: discord.Interaction, metin: str, dakika: app_commands.Range[int, 1, 1440] = 5):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_guild"):
+        await interaction.response.send_message("Bu komut için Sunucuyu Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    view = VoteView(dakika * 60)
+    embed = discord.Embed(
+        title="🗳️ Oylama",
+        description=f"{metin}\n\n**{dakika} dakika** boyunca butonlardan birine basarak oy kullanabilirsiniz.",
+        color=discord.Color.blurple(),
+    )
+    embed.add_field(name="Onay", value="0", inline=True)
+    embed.add_field(name="Red", value="0", inline=True)
+    await interaction.response.send_message(embed=embed, view=view)
+    message = await interaction.original_response()
+    asyncio.create_task(finish_vote(message, view, dakika * 60))
+
+
+@bot.tree.command(name="uye-sayisi", description="Sunucudaki toplam üye sayısını gösterir.")
+async def uye_sayisi(interaction: discord.Interaction):
+    if interaction.guild is None:
+        await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
+        return
+    total = interaction.guild.member_count or len(interaction.guild.members)
+    bots = sum(member.bot for member in interaction.guild.members)
+    embed = discord.Embed(title=f"{interaction.guild.name} — Üye Sayısı", color=discord.Color.blue())
+    embed.add_field(name="Toplam üye", value=str(total), inline=True)
+    embed.add_field(name="İnsan", value=str(max(0, total - bots)), inline=True)
+    embed.add_field(name="Bot", value=str(bots), inline=True)
+    await interaction.response.send_message(embed=embed)
 
 
 ROLE_PERMISSION_LABELS = {
