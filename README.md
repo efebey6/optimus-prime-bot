@@ -33,6 +33,7 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/hesapyasi kisi`: Seçilen kişinin Discord hesabını ne zaman açtığını gösterir.
 - `/katilim kisi`: Seçilen kişinin sunucuya katılım tarihini gösterir.
 - `/rolerim kisi`: Seçilen kişinin sunucudaki tüm rollerini listeler.
+- `/madalyalarim kisi`: Yalnızca özel madalya listesindeki rolleri gösterir; başka roller gösterilmez.
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.

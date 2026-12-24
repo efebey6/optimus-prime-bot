@@ -370,6 +370,46 @@ async def rolerim(interaction: discord.Interaction, kisi: discord.Member):
     await interaction.response.send_message(embed=embed)
 
 
+MEDAL_ROLES = (
+    ("🚀", "Energon Takviyesi"),
+    ("👑", "Duyuru Kralı"),
+    ("🧠", "Arşiv Ustası"),
+    ("⚡", "Kıvılcım Taşıyıcısı"),
+    ("🗡️", "Kaon Gladyatörü"),
+    ("🛡️", "Iacon Muhafızı"),
+    ("🎙️", "Frekans Hakimiyeti"),
+    ("🌑", "Gölge Nöbetçisi"),
+    ("⚖️", "Barış Elçisi"),
+    ("🎯", "Keskin Nişancı"),
+    ("💎", "AllSpark Mirasçısı"),
+    ("🧲", "Sinyal Çekici"),
+)
+
+
+@bot.tree.command(name="madalyalarim", description="Seçilen kişinin özel madalya rollerini gösterir.")
+@app_commands.describe(kisi="Madalyaları gösterilecek kişi")
+async def madalyalarim(interaction: discord.Interaction, kisi: discord.Member):
+    member_role_names = {role.name.casefold() for role in kisi.roles}
+    medals = [
+        f"{emoji} **{name}**"
+        for emoji, name in MEDAL_ROLES
+        if any(name.casefold() in role_name for role_name in member_role_names)
+    ]
+
+    if not medals:
+        await interaction.response.send_message(f"{kisi.mention} adlı kişinin madalyası yok.")
+        return
+
+    embed = discord.Embed(
+        title=f"{kisi.display_name} — Madalyalarım",
+        description="\n".join(medals),
+        color=discord.Color.gold(),
+    )
+    embed.set_thumbnail(url=kisi.display_avatar.url)
+    embed.set_footer(text=f"Toplam madalya: {len(medals)} • Yalnızca özel madalyalar gösteriliyor")
+    await interaction.response.send_message(embed=embed)
+
+
 ROLE_PERMISSION_LABELS = {
     "administrator": "Yönetici",
     "manage_guild": "Sunucuyu Yönet",
