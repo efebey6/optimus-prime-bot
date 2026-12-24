@@ -329,6 +329,23 @@ async def on_ready():
         TEMP_BANS_RESTORED = True
 
 
+@bot.tree.error
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    logger.error(
+        "Slash komut hatası: %s",
+        error,
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    message = "Komut çalışırken bir hata oluştu. Bot loglarını kontrol edin."
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+    except discord.HTTPException:
+        logger.exception("Slash komut hata mesajı gönderilemedi")
+
+
 def ship_embed(first: discord.Member, second: discord.Member, automatic: bool = False) -> discord.Embed:
     pair = tuple(sorted((first.id, second.id)))
     today = datetime.now(timezone.utc).date().isoformat()
@@ -1143,10 +1160,11 @@ async def start_giveaway(
     if interaction.channel is None:
         await interaction.response.send_message("Çekiliş kanalı bulunamadı.", ephemeral=True)
         return
+    await interaction.response.defer()
     key = (interaction.guild.id, interaction.channel.id)
     await clear_stale_giveaway(interaction, key)
     if key in ACTIVE_GIVEAWAYS:
-        await interaction.response.send_message("Bu kanalda zaten devam eden bir çekiliş var.", ephemeral=True)
+        await interaction.followup.send("Bu kanalda zaten devam eden bir çekiliş var.", ephemeral=True)
         return
 
     duration_seconds = dakika * 60
@@ -1168,8 +1186,7 @@ async def start_giveaway(
         color=discord.Color.gold(),
     )
     embed.set_footer(text=f"Başlatan: {interaction.user}")
-    await interaction.response.send_message(embed=embed, view=view)
-    message = await interaction.original_response()
+    message = await interaction.followup.send(embed=embed, view=view, wait=True)
     record["message_id"] = message.id
     ACTIVE_GIVEAWAYS[key] = record
     GIVEAWAY_TASKS[key] = asyncio.create_task(finish_giveaway(record, message, view))
