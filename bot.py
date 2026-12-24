@@ -60,7 +60,10 @@ FULL_BOT_ACCESS_ROLES = {
     "ironhide",
     "jazz",
 }
-PRIME_CANDIDATE_ROLE = "prime adayı"
+MODERATOR_CANDIDATE_ROLES = {
+    "prime adayı",
+    "moderatör adayı",
+}
 MODERATOR_PERMISSIONS = {
     "moderate_members",
     "ban_members",
@@ -68,6 +71,7 @@ MODERATOR_PERMISSIONS = {
     "manage_messages",
     "manage_channels",
 }
+MODERATOR_PLUS_PERMISSIONS = MODERATOR_PERMISSIONS | {"manage_guild"}
 _NO_LOCK_STATE = object()
 
 
@@ -319,8 +323,12 @@ def has_full_bot_access(member: discord.Member) -> bool:
     return any(has_named_role(member, role_name) for role_name in FULL_BOT_ACCESS_ROLES)
 
 
+def has_moderator_candidate_role(member: discord.Member) -> bool:
+    return any(has_named_role(member, role_name) for role_name in MODERATOR_CANDIDATE_ROLES)
+
+
 def has_moderator_role(member: discord.Member) -> bool:
-    return has_named_role(member, PRIME_CANDIDATE_ROLE)
+    return has_named_role(member, "moderatör")
 
 
 async def clear_member_xp_roles(member: discord.Member) -> None:
@@ -1039,7 +1047,9 @@ def moderation_allowed(interaction: discord.Interaction, permission: str) -> boo
         return False
     if has_full_bot_access(user):
         return True
-    if has_moderator_role(user) and permission in MODERATOR_PERMISSIONS:
+    if has_moderator_role(user) and permission in MODERATOR_PLUS_PERMISSIONS:
+        return True
+    if has_moderator_candidate_role(user) and permission in MODERATOR_PERMISSIONS:
         return True
     return bool(getattr(user.guild_permissions, permission, False) or user.guild_permissions.administrator)
 
