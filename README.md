@@ -1,6 +1,6 @@
 # Optimus Prime Bot
 
-Python ile yazılmış Discord botu. İlk komut `!ping`; Discord bağlantı gecikmesini, botun komuta ilk yanıt süresini ve botun çalıştığı makinenin indirme/yükleme hızını gösterir.
+Python ile yazılmış Discord botu. `/ping` komutu Discord bağlantı gecikmesini, botun yanıt süresini, internet durumunu, indirme/yükleme hızını ve lag durumunu gösterir.
 
 ## Kurulum
 
@@ -19,7 +19,7 @@ Python ile yazılmış Discord botu. İlk komut `!ping`; Discord bağlantı geci
    python bot.py
    ```
 
-Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca aynı mesajda sonuçlar gösterilir. İnternet hız testi dış Speedtest.net sunucularına bağlanır. Test 45 saniyede tamamlanmazsa komut Discord gecikmesini yine gösterir ve hız testi zaman aşımını bildirir.
+Sunucuda `/ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca aynı mesajda sonuçlar gösterilir. İnternet hız testi dış Speedtest.net sunucularına bağlanır. Test 45 saniyede tamamlanmazsa komut Discord gecikmesini yine gösterir ve internet kontrolünün zaman aşımına uğradığını bildirir.
 
 ## Komutlar
 

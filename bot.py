@@ -1427,20 +1427,21 @@ async def soz(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.command(name="ping", help="Bot gecikmesini, yanıt süresini ve internet hızını gösterir.")
-async def ping(ctx: commands.Context):
+@bot.tree.command(name="ping", description="Discord gecikmesini, interneti ve lag durumunu gösterir.")
+async def ping(interaction: discord.Interaction):
     started = time.perf_counter()
     embed = discord.Embed(
-        title="Bağlantı ve İnternet Testi",
+        title="Bağlantı ve Lag Durumu",
         description="İnternet hızı ölçülüyor. Bu işlem birkaç saniye sürebilir.",
         color=discord.Color.blurple(),
     )
-    message = await ctx.reply(embed=embed, mention_author=False)
+    await interaction.response.send_message(embed=embed)
+    message = await interaction.original_response()
     response_ms = (time.perf_counter() - started) * 1000
     gateway_ms = bot.latency * 1000 if bot.latency is not None else None
 
     embed.clear_fields()
-    embed.description = "Test tamamlandı."
+    embed.description = "Bağlantı testi tamamlandı."
     embed.add_field(
         name="Discord gecikmesi",
         value=f"{gateway_ms:.0f} ms" if gateway_ms is not None else "Ölçülemedi",
@@ -1448,22 +1449,35 @@ async def ping(ctx: commands.Context):
     )
     embed.add_field(name="Komut yanıt süresi", value=f"{response_ms:.0f} ms", inline=True)
 
+    internet_status = "Kontrol edilemedi"
+    internet_lag_ms = None
     try:
         result = await asyncio.wait_for(asyncio.to_thread(measure_internet_speed), timeout=45)
+        internet_status = "Bağlı"
+        internet_lag_ms = result["server_ping_ms"]
         embed.add_field(name="İndirme hızı", value=f"{result['download_mbps']:.2f} Mbps", inline=True)
         embed.add_field(name="Yükleme hızı", value=f"{result['upload_mbps']:.2f} Mbps", inline=True)
         embed.add_field(name="Test sunucusu ping'i", value=f"{result['server_ping_ms']:.0f} ms", inline=True)
         embed.set_footer(text=f"Test sunucusu: {result['server']}")
     except asyncio.TimeoutError:
-        embed.description = "Discord gecikmesi ölçüldü; internet hız testi 45 saniyede tamamlanmadı."
+        embed.description = "Discord gecikmesi ölçüldü; internet hız testi zaman aşımına uğradı."
     except Exception:
-        logger.exception("!ping internet hız testi başarısız oldu")
-        embed.description = "Discord gecikmesi ölçüldü; internet hız testi şu anda başarısız oldu."
+        logger.exception("/ping internet hız testi başarısız oldu")
+        embed.description = "Discord gecikmesi ölçüldü; internet bağlantısı kontrol edilemedi."
+
+    lag_detected = (
+        gateway_ms is None
+        or gateway_ms >= 150
+        or internet_lag_ms is None
+        or internet_lag_ms >= 150
+    )
+    embed.add_field(name="İnternet durumu", value=internet_status, inline=True)
+    embed.add_field(name="Lag durumu", value="Var / yüksek gecikme" if lag_detected else "Yok / normal", inline=True)
 
     try:
         await message.edit(embed=embed)
     except discord.HTTPException:
-        logger.exception("!ping sonucunu Discord mesajına yazamadı")
+        logger.exception("/ping sonucunu Discord mesajına yazamadı")
 
 
 @bot.event
