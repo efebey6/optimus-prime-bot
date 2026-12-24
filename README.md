@@ -50,7 +50,7 @@ Sunucuda `/ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/kilit-ac`: Sunucudaki yazı kanallarının kilidini kaldırır ve önceki yazma ayarlarını geri yükler.
 - `/duyuru metin`: Sunucuda embed biçiminde duyuru yayımlar.
 - `/cekilis-ac xp miktar`: Seçilen miktarda XP ödüllü çekiliş başlatır. Miktar seçenekleri 100, 500, 1.000, 2.500, 5.000, 10.000 ve 25.000 XP’dir.
-- `/cekilis-ac prime`: Yalnızca `Prime Adayı` rolü ödüllü çekiliş başlatır; XP miktarı sormaz.
+- `/cekilis-ac prime`: Yalnızca mevcut `🔥 Prime Adayı` rolü ödüllü çekiliş başlatır; XP miktarı sormaz ve rol yoksa yeni rol oluşturmaz.
 - `/cekilis-yenile`: Devam eden çekilişi kapatıp aynı tür ve ödülle yenisini başlatır; çekiliş bittiyse aynı katılımcılar arasından yeni kazanan seçer.
 - `/oylama metin`: Onay ve Red butonlarıyla oylama başlatır.
 - `/uye-sayisi`: Sunucudaki toplam üye, insan ve bot sayılarını gösterir.

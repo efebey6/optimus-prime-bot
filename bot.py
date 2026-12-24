@@ -476,15 +476,10 @@ async def award_giveaway_prize(record: dict, winner: discord.Member) -> str:
         await update_xp_role(winner, total_xp)
         return f"**{record['xp_amount']:,} XP** kazandı. Yeni toplamı: **{total_xp:,} XP**".replace(",", ".")
 
-    role_name = "Prime Adayı"
+    role_name = "🔥 Prime Adayı"
     role = discord.utils.get(winner.guild.roles, name=role_name)
     if role is None:
-        try:
-            role = await winner.guild.create_role(name=role_name, reason="Prime Adayı çekiliş ödülü")
-        except discord.Forbidden:
-            return "`Prime Adayı` rolü verilemedi; botun Rolleri Yönet yetkisini kontrol edin."
-        except discord.HTTPException:
-            return "Prime Adayı rolü oluşturulurken Discord hatası oluştu."
+        return f"`{role_name}` rolü sunucuda bulunamadı; yeni rol oluşturulmadı."
     try:
         await winner.add_roles(role, reason="Prime Adayı çekiliş ödülü")
         return "**Prime Adayı** rolünü kazandı."
@@ -1168,7 +1163,7 @@ async def start_giveaway(
         return
 
     duration_seconds = dakika * 60
-    prize = f"{xp_amount:,} XP".replace(",", ".") if kind == "xp" else "Prime Adayı rolü"
+    prize = f"{xp_amount:,} XP".replace(",", ".") if kind == "xp" else "🔥 Prime Adayı rolü"
     view = GiveawayView(duration_seconds)
     record = {
         "guild_id": interaction.guild.id,
