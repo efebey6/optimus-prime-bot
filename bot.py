@@ -38,6 +38,7 @@ TEMP_BAN_TASKS: dict[tuple[int, int], asyncio.Task] = {}
 TEMP_BANS_RESTORED = False
 ACTIVE_GIVEAWAYS: dict[tuple[int, int], dict] = {}
 LAST_GIVEAWAYS: dict[tuple[int, int], dict] = {}
+GIVEAWAY_TASKS: dict[tuple[int, int], asyncio.Task] = {}
 XP_PER_MESSAGE = 17
 XP_DB_PATH = os.getenv("XP_DB_PATH", "xp.sqlite3")
 XP_ROLE_TIERS = (
@@ -471,28 +472,48 @@ async def award_giveaway_prize(record: dict, winner: discord.Member) -> str:
 
 
 async def finish_giveaway(record: dict, message: discord.Message, view: GiveawayView) -> None:
-    await asyncio.sleep(record["duration_seconds"])
-    view.disable_all_items()
-    guild = message.guild
-    candidates = [guild.get_member(user_id) for user_id in view.participants] if guild else []
-    candidates = [member for member in candidates if member is not None and not member.bot]
-    record["participants"] = {member.id for member in candidates}
-    record["ended"] = True
-    ACTIVE_GIVEAWAYS.pop((guild.id, message.channel.id), None)
-    LAST_GIVEAWAYS[(guild.id, message.channel.id)] = record
+    key = (record["guild_id"], record["channel_id"])
+    try:
+        await asyncio.sleep(record["duration_seconds"])
+        view.disable_all_items()
+        guild = message.guild
+        candidates = [guild.get_member(user_id) for user_id in view.participants] if guild else []
+        candidates = [member for member in candidates if member is not None and not member.bot]
+        record["participants"] = {member.id for member in candidates}
+        record["ended"] = True
+        ACTIVE_GIVEAWAYS.pop(key, None)
+        LAST_GIVEAWAYS[key] = record
 
-    if not candidates:
-        embed = discord.Embed(title="Çekiliş Sona Erdi", description="Katılan olmadığı için kazanan çıkmadı.", color=discord.Color.red())
-    else:
-        winner = random.choice(candidates)
-        prize_text = await award_giveaway_prize(record, winner)
-        embed = discord.Embed(
-            title="Çekiliş Sona Erdi!",
-            description=f"Kazanan: {winner.mention}\nÖdül: {prize_text}",
-            color=discord.Color.gold(),
-        )
-        record["last_winner_id"] = winner.id
-    await message.edit(embed=embed, view=view)
+        if not candidates:
+            embed = discord.Embed(title="Çekiliş Sona Erdi", description="Katılan olmadığı için kazanan çıkmadı.", color=discord.Color.red())
+        else:
+            winner = random.choice(candidates)
+            try:
+                prize_text = await award_giveaway_prize(record, winner)
+            except Exception:
+                logger.exception("Çekiliş ödülü verilirken beklenmeyen hata")
+                prize_text = "Ödül verilirken beklenmeyen bir hata oluştu; bot yetkilerini kontrol edin."
+            embed = discord.Embed(
+                title="Çekiliş Sona Erdi!",
+                description=f"Kazanan: {winner.mention}\nÖdül: {prize_text}",
+                color=discord.Color.gold(),
+            )
+            record["last_winner_id"] = winner.id
+            record["result_text"] = f"🎉 Çekiliş kazananı: {winner.mention}\nÖdül: {prize_text}"
+        try:
+            await message.edit(embed=embed, view=view)
+        except discord.HTTPException:
+            logger.exception("Çekiliş sonucu başlangıç mesajına yazılamadı")
+            if guild is not None:
+                await message.channel.send(embed=embed)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Çekiliş sonuçlandırılırken beklenmeyen hata")
+        if message.guild is not None:
+            await message.channel.send("Çekiliş sonucu oluşturulurken bir hata oluştu; bot loglarını kontrol edin.")
+    finally:
+        GIVEAWAY_TASKS.pop(key, None)
 
 
 async def finish_vote(message: discord.Message, view: VoteView, duration_seconds: int) -> None:
@@ -1060,12 +1081,21 @@ async def duyuru(interaction: discord.Interaction, metin: str):
     app_commands.Choice(name="1. XP", value="xp"),
     app_commands.Choice(name="2. Prime Adayı", value="prime"),
 ])
-@app_commands.describe(tur="Çekiliş ödülü", dakika="Çekiliş süresi (varsayılan 1 dakika)", xp_odulu="XP çekilişinde verilecek XP")
+@app_commands.choices(miktar=[
+    app_commands.Choice(name="100 XP", value=100),
+    app_commands.Choice(name="500 XP", value=500),
+    app_commands.Choice(name="1.000 XP", value=1000),
+    app_commands.Choice(name="2.500 XP", value=2500),
+    app_commands.Choice(name="5.000 XP", value=5000),
+    app_commands.Choice(name="10.000 XP", value=10000),
+    app_commands.Choice(name="25.000 XP", value=25000),
+])
+@app_commands.describe(tur="Çekiliş ödülü", dakika="Çekiliş süresi (varsayılan 1 dakika)", miktar="XP çekilişinde verilecek miktar")
 async def cekilis_ac(
     interaction: discord.Interaction,
     tur: app_commands.Choice[str],
+    miktar: app_commands.Choice[int],
     dakika: app_commands.Range[int, 1, 1440] = 1,
-    xp_odulu: app_commands.Range[int, 100, 1_000_000] = 1000,
 ):
     if interaction.guild is None:
         await interaction.response.send_message("Bu komut yalnızca bir sunucuda kullanılabilir.", ephemeral=True)
@@ -1082,13 +1112,13 @@ async def cekilis_ac(
         return
 
     duration_seconds = dakika * 60
-    prize = f"{xp_odulu:,} XP".replace(",", ".") if tur.value == "xp" else "Prime Adayı rolü"
+    prize = f"{miktar.value:,} XP".replace(",", ".") if tur.value == "xp" else "Prime Adayı rolü"
     view = GiveawayView(duration_seconds)
     record = {
         "guild_id": interaction.guild.id,
         "channel_id": interaction.channel.id,
         "kind": tur.value,
-        "xp_amount": xp_odulu,
+        "xp_amount": miktar.value,
         "duration_seconds": duration_seconds,
         "participants": set(),
         "ended": False,
@@ -1102,7 +1132,7 @@ async def cekilis_ac(
     await interaction.response.send_message(embed=embed, view=view)
     message = await interaction.original_response()
     ACTIVE_GIVEAWAYS[key] = record
-    asyncio.create_task(finish_giveaway(record, message, view))
+    GIVEAWAY_TASKS[key] = asyncio.create_task(finish_giveaway(record, message, view))
 
 
 @bot.tree.command(name="cekilis-yenile", description="Son çekilişte yeni bir kazanan seçer.")
