@@ -98,6 +98,15 @@ def init_xp_db() -> None:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS xp_disabled_users (
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                PRIMARY KEY (guild_id, user_id)
+            )
+            """
+        )
         connection.commit()
 
 
@@ -115,6 +124,16 @@ def change_xp(guild_id: int, user_id: int, amount: int) -> int:
     return int(row[0]) if row else 0
 
 
+def set_user_xp(guild_id: int, user_id: int, xp: int) -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            "INSERT INTO user_xp (guild_id, user_id, xp) VALUES (?, ?, ?) "
+            "ON CONFLICT(guild_id, user_id) DO UPDATE SET xp = excluded.xp",
+            (guild_id, user_id, max(0, xp)),
+        )
+        connection.commit()
+
+
 def get_user_xp(guild_id: int, user_id: int) -> int:
     with sqlite3.connect(XP_DB_PATH) as connection:
         row = connection.execute(
@@ -122,6 +141,30 @@ def get_user_xp(guild_id: int, user_id: int) -> int:
             (guild_id, user_id),
         ).fetchone()
     return int(row[0]) if row else 0
+
+
+def is_xp_disabled(guild_id: int, user_id: int) -> bool:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        row = connection.execute(
+            "SELECT 1 FROM xp_disabled_users WHERE guild_id = ? AND user_id = ?",
+            (guild_id, user_id),
+        ).fetchone()
+    return row is not None
+
+
+def set_xp_disabled(guild_id: int, user_id: int, disabled: bool) -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        if disabled:
+            connection.execute(
+                "INSERT OR IGNORE INTO xp_disabled_users (guild_id, user_id) VALUES (?, ?)",
+                (guild_id, user_id),
+            )
+        else:
+            connection.execute(
+                "DELETE FROM xp_disabled_users WHERE guild_id = ? AND user_id = ?",
+                (guild_id, user_id),
+            )
+        connection.commit()
 
 
 def get_xp_leaderboard(guild_id: int, limit: int = 10) -> list[tuple[int, int]]:
@@ -248,7 +291,28 @@ def is_xp_role_name(role_name: str, tier_name: str) -> bool:
     return normalized in {target, f"{target} rolü"}
 
 
+def has_primus_role(member: discord.Member) -> bool:
+    return any(role.name.casefold().strip().endswith("primus") for role in member.roles)
+
+
+async def clear_member_xp_roles(member: discord.Member) -> None:
+    xp_roles = [
+        role for role in member.roles
+        if any(is_xp_role_name(role.name, tier_name) for tier_name in XP_ROLE_NAMES)
+    ]
+    if not xp_roles:
+        return
+    try:
+        await member.remove_roles(*xp_roles, reason="Kullanıcının XP'si sıfırlandı")
+    except discord.Forbidden:
+        logger.warning("XP rolleri kaldırılamadı; bot rol hiyerarşisini kontrol edin.")
+    except discord.HTTPException:
+        logger.exception("XP rolleri kaldırılırken Discord hatası")
+
+
 async def update_xp_role(member: discord.Member, xp: int) -> None:
+    if has_primus_role(member):
+        return
     target_name = highest_xp_role_name(xp)
     previous_name = next(
         (
@@ -921,6 +985,27 @@ async def xp_ver(interaction: discord.Interaction, kisi: discord.Member, miktar:
     await interaction.response.send_message(
         f"{kisi.mention} adlı kişiye **{miktar:,} XP** verildi. Yeni toplamı: **{total_xp:,} XP**".replace(",", ".")
     )
+
+
+@bot.tree.command(name="xp-kapat", description="Seçilen kişinin mesajlardan XP kazanmasını kapatır.")
+@app_commands.describe(kisi="XP kazanması kapatılacak kişi")
+async def xp_kapat(interaction: discord.Interaction, kisi: discord.Member):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_guild"):
+        await interaction.response.send_message("Bu komut için Sunucuyu Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    set_xp_disabled(interaction.guild.id, kisi.id, True)
+    await interaction.response.send_message(f"{kisi.mention} artık mesajlardan XP kazanmayacak.")
+
+
+@bot.tree.command(name="xp-sifirlama", description="Seçilen kişinin tüm XP’sini sıfırlar.")
+@app_commands.describe(kisi="XP’si sıfırlanacak kişi")
+async def xp_sifirlama(interaction: discord.Interaction, kisi: discord.Member):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_guild"):
+        await interaction.response.send_message("Bu komut için Sunucuyu Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    set_user_xp(interaction.guild.id, kisi.id, 0)
+    await clear_member_xp_roles(kisi)
+    await interaction.response.send_message(f"{kisi.mention} adlı kişinin XP’si sıfırlandı ve sohbet XP rolleri kaldırıldı.")
 
 
 def moderation_allowed(interaction: discord.Interaction, permission: str) -> bool:
@@ -1645,8 +1730,9 @@ async def on_message(message: discord.Message):
     if message.author.bot:
         return
     if message.guild is not None and isinstance(message.author, discord.Member):
-        total_xp = change_xp(message.guild.id, message.author.id, XP_PER_MESSAGE)
-        await update_xp_role(message.author, total_xp)
+        if not is_xp_disabled(message.guild.id, message.author.id) and not has_primus_role(message.author):
+            total_xp = change_xp(message.guild.id, message.author.id, XP_PER_MESSAGE)
+            await update_xp_role(message.author, total_xp)
     await maybe_auto_ship(message)
     await bot.process_commands(message)
 

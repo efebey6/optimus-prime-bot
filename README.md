@@ -38,6 +38,8 @@ Sunucuda `/ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/siralamaxp`: Sunucunun XP sıralamasını gösterir.
 - `/ilk10`: XP sıralamasındaki ilk 10 kişiyi gösterir.
 - `/xp-ver kisi miktar`: Sunucu yönetme yetkisi olan kişilerin seçilen kullanıcıya XP vermesini sağlar.
+- `/xp-kapat kisi`: Seçilen kişinin mesajlardan XP kazanmasını kapatır.
+- `/xp-sifirlama kisi`: Seçilen kişinin XP’sini sıfırlar ve sohbet XP rollerini kaldırır.
 - `/sustur kisi saat`: Kişiye belirtilen saat kadar Discord zaman aşımı uygular. Süre 1–672 saat olabilir.
 - `/sustur-kaldir kisi`: Kişinin zaman aşımını kaldırır.
 - `/tam-yasakla kisi`: Kişiyi sunucudan kalıcı olarak yasaklar.
@@ -84,6 +86,8 @@ Bot, bot olmayan kullanıcıların sunucudaki her mesajına **17 XP** verir. XP 
 - 3.500.000 XP — `🏆 Sohbet Patronu`
 
 Yeni bir XP seviyesi alınca eski sohbet XP rolleri kaldırılır ve yalnızca en yüksek seviye bırakılır. Botun **Rolleri Yönet** yetkisi olmalı ve bot rolü verilecek sohbet rollerinin üstünde bulunmalıdır; roller yoksa bot ilk ihtiyaç olduğunda oluşturmayı dener.
+
+`Primus` rolüne sahip kullanıcılar sohbet mesajlarından XP kazanmaz, sohbet XP rolü almaz ve `seviye-log` kanalına seviye bildirimi gönderilmez.
 
 Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
 
