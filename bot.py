@@ -29,6 +29,7 @@ STARTED_AT = time.monotonic()
 SLASH_COMMANDS_SYNCED = False
 intents = discord.Intents.default()
 intents.message_content = True
+intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 PENDING_COIN_GAMES: dict[int, dict[str, int | str]] = {}
 RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
@@ -1444,6 +1445,47 @@ async def on_message(message: discord.Message):
         await update_xp_role(message.author, total_xp)
     await maybe_auto_ship(message)
     await bot.process_commands(message)
+
+
+@bot.event
+async def on_member_join(member: discord.Member):
+    if member.bot:
+        return
+
+    role = discord.utils.get(member.guild.roles, name="🔩 Protoform")
+    if role is None:
+        role = discord.utils.get(member.guild.roles, name="Protoform")
+    if role is None:
+        try:
+            role = await member.guild.create_role(name="🔩 Protoform", reason="Yeni üye karşılama rolü")
+        except discord.Forbidden:
+            logger.warning("Protoform rolü oluşturulamadı; botun Rolleri Yönet yetkisi yok.")
+            role = None
+        except discord.HTTPException:
+            logger.exception("Protoform rolü oluşturulurken Discord hatası")
+            role = None
+
+    if role is not None:
+        try:
+            await member.add_roles(role, reason="Yeni üyeye otomatik Protoform rolü")
+        except discord.Forbidden:
+            logger.warning("Protoform rolü verilemedi; bot rolünün hiyerarşisini kontrol edin.")
+        except discord.HTTPException:
+            logger.exception("Yeni üyeye Protoform rolü verilirken Discord hatası")
+
+    welcome_channel = discord.utils.find(
+        lambda channel: isinstance(channel, discord.TextChannel) and channel.name.casefold() == "sohbet",
+        member.guild.text_channels,
+    )
+    if welcome_channel is None and isinstance(member.guild.system_channel, discord.TextChannel):
+        welcome_channel = member.guild.system_channel
+    if welcome_channel is not None:
+        try:
+            await welcome_channel.send(f"{member.mention} Hoşgeldin!")
+        except discord.Forbidden:
+            logger.warning("Yeni üye mesajı gönderilemedi: #%s", welcome_channel.name)
+        except discord.HTTPException:
+            logger.exception("Yeni üye mesajı gönderilirken Discord hatası")
 
 
 if __name__ == "__main__":

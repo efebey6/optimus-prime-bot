@@ -66,6 +66,8 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 
 Bot aynı kanalda iki kişinin kısa süre içinde karşılıklı konuştuğunu algılarsa, spam yapmamak için sınırlı aralıklarla otomatik bir ship sonucu da gönderebilir. Bu özellik yalnızca eğlence amaçlıdır.
 
+Yeni bir kişi sunucuya katıldığında bot `sohbet` kanalına kişiyi etiketleyerek `Hoşgeldin!` mesajı gönderir ve kişiye `🔩 Protoform` rolünü verir. Bu özellik için Discord Developer Portal’da **Server Members Intent** açık olmalı; botun ayrıca **Rolleri Yönet** ve `sohbet` kanalında mesaj gönderme yetkisi bulunmalıdır.
+
 ## XP sistemi
 
 Bot, bot olmayan kullanıcıların sunucudaki her mesajına **17 XP** verir. XP verileri `xp.sqlite3` dosyasında sunucu ve kullanıcı bazında saklanır. XP eşikleri ve otomatik verilen sohbet rolleri şöyledir:
