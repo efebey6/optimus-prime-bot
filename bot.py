@@ -1,7 +1,10 @@
 import asyncio
+from collections import defaultdict, deque
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
 import os
+import random
 import sys
 from threading import Thread
 import time
@@ -26,6 +29,9 @@ SLASH_COMMANDS_SYNCED = False
 intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
+PENDING_COIN_GAMES: dict[int, dict[str, int | str]] = {}
+RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
+SHIP_COOLDOWNS: dict[tuple[int, int, int], float] = {}
 
 
 class HealthRequestHandler(BaseHTTPRequestHandler):
@@ -90,6 +96,70 @@ async def on_ready():
                 logger.error("Temizlenemeyen sunucu sayısı: %s; yeniden denenecek.", len(set(failed_guild_syncs)))
         except discord.HTTPException:
             logger.exception("Slash komutları Discord'da silinip yeniden yayımlanamadı")
+
+
+def ship_embed(first: discord.Member, second: discord.Member, automatic: bool = False) -> discord.Embed:
+    pair = tuple(sorted((first.id, second.id)))
+    today = datetime.now(timezone.utc).date().isoformat()
+    rng = random.Random(f"{pair[0]}:{pair[1]}:{today}")
+    percentage = rng.randint(0, 100)
+    if percentage >= 90:
+        verdict = "Destansı bir uyum! Düğün davetiyesi bekliyoruz."
+    elif percentage >= 70:
+        verdict = "Aralarında güçlü bir elektrik var."
+    elif percentage >= 40:
+        verdict = "Bir şansları olabilir; biraz daha konuşsunlar."
+    else:
+        verdict = "Uyum düşük ama arkadaşlık her zaman mümkün."
+
+    hearts = "❤️" * max(1, min(5, percentage // 20 + 1))
+    title = "Otomatik Ship Alarmı!" if automatic else "Aşk Ship Sonucu"
+    embed = discord.Embed(
+        title=title,
+        description=f"{first.mention} ile {second.mention} arasındaki Aşk {hearts}",
+        color=discord.Color.from_rgb(255, 105, 180),
+    )
+    embed.add_field(name="Uyum oranı", value=f"**%{percentage}**", inline=True)
+    embed.add_field(name="Yorum", value=verdict, inline=True)
+    embed.add_field(name=first.display_name, value=f"ID: `{first.id}`\n[Profil fotoğrafı]({first.display_avatar.url})", inline=True)
+    embed.add_field(name=second.display_name, value=f"ID: `{second.id}`\n[Profil fotoğrafı]({second.display_avatar.url})", inline=True)
+    embed.set_thumbnail(url=first.display_avatar.url)
+    embed.set_image(url=second.display_avatar.url)
+    embed.set_footer(text="Tamamen şaka amaçlı, gerçek bir ölçüm değildir.")
+    return embed
+
+
+async def maybe_auto_ship(message: discord.Message) -> None:
+    if message.guild is None or message.author.bot:
+        return
+
+    key = (message.guild.id, message.channel.id)
+    now = time.monotonic()
+    history = RECENT_CONVERSATIONS[key]
+    while history and now - history[0][1] > 90:
+        history.popleft()
+    history.append((message.author.id, now))
+
+    recent = list(history)[-6:]
+    user_ids = {user_id for user_id, _ in recent}
+    if len(recent) < 4 or len(user_ids) != 2:
+        return
+    counts = {user_id: sum(item[0] == user_id for item in recent) for user_id in user_ids}
+    if min(counts.values()) < 2:
+        return
+
+    first_id, second_id = sorted(user_ids)
+    cooldown_key = (message.guild.id, first_id, second_id)
+    if now - SHIP_COOLDOWNS.get(cooldown_key, 0) < 1800:
+        return
+    first = message.guild.get_member(first_id)
+    second = message.guild.get_member(second_id)
+    if first is None or second is None:
+        return
+
+    SHIP_COOLDOWNS[cooldown_key] = now
+    history.clear()
+    await message.channel.send(embed=ship_embed(first, second, automatic=True))
 
 
 def format_duration(total_seconds: int) -> str:
@@ -349,6 +419,137 @@ async def davet(interaction: discord.Interaction):
     await interaction.response.send_message(f"Optimus Prime Bot'u sunucuna ekle: {invite_url}")
 
 
+@bot.tree.command(name="yazitura", description="En fazla iki kişiyle yazı tura oyna.")
+@app_commands.choices(secim=[
+    app_commands.Choice(name="Yazı", value="yazi"),
+    app_commands.Choice(name="Tura", value="tura"),
+])
+async def yazitura(interaction: discord.Interaction, secim: app_commands.Choice[str]):
+    if interaction.guild is None:
+        await interaction.response.send_message("Bu oyun yalnızca bir sunucuda oynanabilir.", ephemeral=True)
+        return
+
+    guild_id = interaction.guild.id
+    current = PENDING_COIN_GAMES.get(guild_id)
+    now = time.monotonic()
+    if current and now - int(current["created_at"]) > 120:
+        current = None
+        PENDING_COIN_GAMES.pop(guild_id, None)
+
+    if current is None:
+        PENDING_COIN_GAMES[guild_id] = {
+            "first_id": interaction.user.id,
+            "first_choice": secim.value,
+            "created_at": int(now),
+        }
+        await interaction.response.send_message(
+            f"{interaction.user.mention} **{secim.name}** seçti. İkinci oyuncu `/yazitura` ile Yazı veya Tura seçsin!"
+        )
+        return
+
+    if int(current["first_id"]) == interaction.user.id:
+        current["first_choice"] = secim.value
+        await interaction.response.send_message(f"Seçimin güncellendi: **{secim.name}**. İkinci oyuncu bekleniyor.")
+        return
+
+    first = interaction.guild.get_member(int(current["first_id"]))
+    if first is None:
+        PENDING_COIN_GAMES.pop(guild_id, None)
+        await interaction.response.send_message("İlk oyuncu artık sunucuda bulunamadı; oyun sıfırlandı.", ephemeral=True)
+        return
+
+    result = random.choice(("yazi", "tura"))
+    winner_ids = []
+    if current["first_choice"] == result:
+        winner_ids.append(first.id)
+    if secim.value == result:
+        winner_ids.append(interaction.user.id)
+    winners = ", ".join(
+        member.mention for member in (first, interaction.user) if member.id in winner_ids
+    ) or "Bu turda kazanan çıkmadı."
+    result_name = "Yazı" if result == "yazi" else "Tura"
+    embed = discord.Embed(title="Yazı Tura Sonucu", color=discord.Color.gold())
+    embed.add_field(name="Atış", value=f"**{result_name}**", inline=True)
+    embed.add_field(name="Oyuncular", value=f"{first.mention}: {str(current['first_choice']).title()}\n{interaction.user.mention}: {secim.name}", inline=True)
+    embed.add_field(name="Kazanan", value=winners, inline=False)
+    PENDING_COIN_GAMES.pop(guild_id, None)
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="rastgele", description="Belirtilen aralıkta rastgele bir sayı seçer.")
+async def rastgele(interaction: discord.Interaction, baslangic: int = 1, bitis: int = 100):
+    if baslangic > bitis:
+        await interaction.response.send_message("Başlangıç sayısı bitiş sayısından büyük olamaz.", ephemeral=True)
+        return
+    number = random.randint(baslangic, bitis)
+    await interaction.response.send_message(f"Rastgele sayı: **{number}**\nAralık: `{baslangic} - {bitis}`")
+
+
+@bot.tree.command(name="ship", description="İki kişiyi eğlence amaçlı shipler.")
+async def ship(interaction: discord.Interaction, kisi1: discord.Member, kisi2: discord.Member):
+    if kisi1.id == kisi2.id:
+        await interaction.response.send_message("Aynı kişiyi kendisiyle shipleyemem; iki farklı kişi seç.", ephemeral=True)
+        return
+    await interaction.response.send_message(embed=ship_embed(kisi1, kisi2))
+
+
+EIGHT_BALL_ANSWERS = (
+    "Kesinlikle evet.", "Bence evet.", "Büyük ihtimalle.", "İşaretler olumlu.",
+    "Şu an söylemek zor.", "Tekrar sor; kristal küre bakımda.",
+    "Bence hayır.", "Pek sanmıyorum.", "Kesinlikle hayır.", "Cevap bulutların arkasında.",
+)
+
+
+@bot.tree.command(name="8ball", description="Soruna eğlence amaçlı rastgele cevap verir.")
+async def eightball(interaction: discord.Interaction, soru: str):
+    embed = discord.Embed(title="Sihirli 8 Ball", color=discord.Color.purple())
+    embed.add_field(name="Soru", value=soru[:1024], inline=False)
+    embed.add_field(name="Cevap", value=f"**{random.choice(EIGHT_BALL_ANSWERS)}**", inline=False)
+    embed.set_footer(text="Bu cevap tamamen rastgeledir; gerçek bir tahmin değildir.")
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="ters", description="Yazdığın metni ters çevirir.")
+async def ters(interaction: discord.Interaction, metin: str):
+    await interaction.response.send_message(f"`{metin[::-1]}`")
+
+
+JOKES = (
+    "Matematik kitabı neden üzgünmüş? Çünkü çok problemi var.",
+    "Temel bilgisayarı neden denize atmış? Windows açık kalmış.",
+    "Adamın biri gülmüş, bahçeye dikmişler.",
+    "Telefon neden gözlük takmış? Çünkü rehberi çok kalabalıkmış.",
+    "Elektrikçi neden sınavdan kalmış? Fazı yanlış anlamış.",
+    "Kediler neden bilgisayar kullanmaz? Fareden korkarlar.",
+    "İskelet neden kavga edememiş? Cesareti yokmuş.",
+    "Dün bir kitapla konuştum. Bana çok sayfalı cevap verdi.",
+)
+
+
+@bot.tree.command(name="saka", description="Rastgele komik bir şaka anlatır.")
+async def saka(interaction: discord.Interaction):
+    await interaction.response.send_message(f"{random.choice(JOKES)}")
+
+
+QUOTES = (
+    "Kendine inan; en uzun yol bile ilk adımla başlar.",
+    "Sakin kal, güçlü görünmekten daha güçlü olan budur.",
+    "Bugün, dünün hayalini kurduğu gündür.",
+    "Başarı, vazgeçmeyenlerin sessiz zaferidir.",
+    "Karanlık, yıldızların görünmesi için vardır.",
+    "Tarz geçer, karakter kalır.",
+    "Küçük adımlar da seni ileri götürür.",
+    "En iyi cevap, kendi hikâyeni güzel yaşamaktır.",
+)
+
+
+@bot.tree.command(name="soz", description="Rastgele güzel ve havalı bir söz gönderir.")
+async def soz(interaction: discord.Interaction):
+    embed = discord.Embed(description=f"“{random.choice(QUOTES)}”", color=discord.Color.teal())
+    embed.set_footer(text="Optimus Prime Bot söz arşivi")
+    await interaction.response.send_message(embed=embed)
+
+
 @bot.command(name="ping", help="Bot gecikmesini, yanıt süresini ve internet hızını gösterir.")
 async def ping(ctx: commands.Context):
     started = time.perf_counter()
@@ -386,6 +587,14 @@ async def ping(ctx: commands.Context):
         await message.edit(embed=embed)
     except discord.HTTPException:
         logger.exception("!ping sonucunu Discord mesajına yazamadı")
+
+
+@bot.event
+async def on_message(message: discord.Message):
+    if message.author.bot:
+        return
+    await maybe_auto_ship(message)
+    await bot.process_commands(message)
 
 
 if __name__ == "__main__":

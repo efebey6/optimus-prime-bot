@@ -32,6 +32,15 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.
+- `/yazitura`: İki kişinin Yazı veya Tura seçerek oynadığı yazı tura oyununu başlatır. İlk oyuncudan sonra ikinci kişi seçimini yapınca sonuç açıklanır.
+- `/rastgele`: Varsayılan olarak 1 ile 100 arasında rastgele sayı üretir. İstersen başlangıç ve bitiş aralığı verebilirsin.
+- `/ship kisi1 kisi2`: İki kişiyi tamamen şaka amaçlı bir uyum yüzdesiyle shipler ve profil bilgilerini gösterir.
+- `/8ball soru`: Soruyu gerçek bir yapay zekâ cevabı olmadan rastgele yanıtlar.
+- `/ters metin`: Metni ters çevirir.
+- `/saka`: Rastgele komik bir şaka gönderir.
+- `/soz`: Rastgele güzel ve havalı bir söz gönderir.
+
+Bot aynı kanalda iki kişinin kısa süre içinde karşılıklı konuştuğunu algılarsa, spam yapmamak için sınırlı aralıklarla otomatik bir ship sonucu da gönderebilir. Bu özellik yalnızca eğlence amaçlıdır.
 
 Slash komutları bot açıldığında Discord ile eşitlenir. Global komutların Discord arayüzünde görünmesi kısa bir süre alabilir.
 
