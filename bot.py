@@ -458,6 +458,7 @@ class GiveawayView(discord.ui.View):
     def __init__(self, duration_seconds: int):
         super().__init__(timeout=duration_seconds)
         self.participants: set[int] = set()
+        self.participant_members: dict[int, discord.Member] = {}
 
     @discord.ui.button(label="Çekilişe Katıl", style=discord.ButtonStyle.green, emoji="🎉")
     async def join_giveaway(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -468,6 +469,8 @@ class GiveawayView(discord.ui.View):
             await interaction.response.send_message("Bu çekilişe zaten katıldın.", ephemeral=True)
             return
         self.participants.add(interaction.user.id)
+        if isinstance(interaction.user, discord.Member):
+            self.participant_members[interaction.user.id] = interaction.user
         if interaction.guild is not None and interaction.channel is not None and interaction.message is not None:
             save_giveaway_entry(
                 interaction.guild.id,
@@ -542,11 +545,11 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
         disable_view_items(view)
         guild = message.guild
         participant_ids = set(view.participants) | get_giveaway_entries(message.id)
-        candidates = []
+        candidates = list(view.participant_members.values())
         if guild is not None:
             for user_id in participant_ids:
                 member = await resolve_guild_member(guild, user_id)
-                if member is not None:
+                if member is not None and member.id not in {candidate.id for candidate in candidates}:
                     candidates.append(member)
         candidates = [member for member in candidates if member is not None and not member.bot]
         record["participants"] = {member.id for member in candidates}
@@ -555,7 +558,7 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
         LAST_GIVEAWAYS[key] = record
 
         if not candidates:
-            embed = discord.Embed(title="Çekiliş Sona Erdi", description="Katılan olmadığı için kazanan çıkmadı.", color=discord.Color.red())
+            await message.channel.send("Çekiliş sona erdi; katılan olmadığı için kazanan çıkmadı.")
         else:
             winner = random.choice(candidates)
             try:
@@ -563,22 +566,11 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
             except Exception:
                 logger.exception("Çekiliş ödülü verilirken beklenmeyen hata")
                 prize_text = "Ödül verilirken beklenmeyen bir hata oluştu; bot yetkilerini kontrol edin."
-            embed = discord.Embed(
-                title="Çekiliş Sona Erdi!",
-                description=f"Kazanan: {winner.mention}\nÖdül: {prize_text}",
-                color=discord.Color.gold(),
-            )
             record["last_winner_id"] = winner.id
-            record["result_text"] = f"🎉 Çekiliş kazananı: {winner.mention}\nÖdül: {prize_text}"
-        try:
-            await message.edit(embed=embed, view=view)
-        except Exception:
-            logger.exception("Çekiliş sonucu başlangıç mesajına yazılamadı")
-            if guild is not None:
-                try:
-                    await message.channel.send(embed=embed)
-                except Exception:
-                    logger.exception("Çekiliş sonucu yeni mesaj olarak da gönderilemedi")
+            await message.channel.send(
+                f"🎉 Tebrikler {winner.mention}! Çekilişi kazandınız.\n"
+                f"Ödülünüz: {prize_text}"
+            )
     except asyncio.CancelledError:
         raise
     except Exception:
