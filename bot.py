@@ -425,6 +425,12 @@ class GiveawayView(discord.ui.View):
         await interaction.response.send_message("Çekilişe katıldın. Bol şans!", ephemeral=True)
 
 
+def disable_view_items(view: discord.ui.View) -> None:
+    for item in view.children:
+        if hasattr(item, "disabled"):
+            item.disabled = True
+
+
 class VoteView(discord.ui.View):
     def __init__(self, duration_seconds: int):
         super().__init__(timeout=duration_seconds)
@@ -475,7 +481,7 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
     key = (record["guild_id"], record["channel_id"])
     try:
         await asyncio.sleep(record["duration_seconds"])
-        view.disable_all_items()
+        disable_view_items(view)
         guild = message.guild
         candidates = [guild.get_member(user_id) for user_id in view.participants] if guild else []
         candidates = [member for member in candidates if member is not None and not member.bot]
@@ -502,10 +508,13 @@ async def finish_giveaway(record: dict, message: discord.Message, view: Giveaway
             record["result_text"] = f"🎉 Çekiliş kazananı: {winner.mention}\nÖdül: {prize_text}"
         try:
             await message.edit(embed=embed, view=view)
-        except discord.HTTPException:
+        except Exception:
             logger.exception("Çekiliş sonucu başlangıç mesajına yazılamadı")
             if guild is not None:
-                await message.channel.send(embed=embed)
+                try:
+                    await message.channel.send(embed=embed)
+                except Exception:
+                    logger.exception("Çekiliş sonucu yeni mesaj olarak da gönderilemedi")
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -1103,7 +1112,7 @@ async def cancel_active_giveaway(interaction: discord.Interaction, key: tuple[in
     if record and interaction.channel is not None and record.get("message_id"):
         view = record.get("view")
         if view is not None:
-            view.disable_all_items()
+            disable_view_items(view)
         try:
             old_message = await interaction.channel.fetch_message(record["message_id"])
             await old_message.edit(
