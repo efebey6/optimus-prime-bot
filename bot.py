@@ -250,6 +250,14 @@ def is_xp_role_name(role_name: str, tier_name: str) -> bool:
 
 async def update_xp_role(member: discord.Member, xp: int) -> None:
     target_name = highest_xp_role_name(xp)
+    previous_name = next(
+        (
+            tier_name
+            for _, tier_name in reversed(XP_ROLE_TIERS)
+            if any(is_xp_role_name(role.name, tier_name) for role in member.roles)
+        ),
+        None,
+    )
     current_xp_roles = [
         role for role in member.roles
         if any(is_xp_role_name(role.name, tier_name) for tier_name in XP_ROLE_NAMES)
@@ -273,9 +281,11 @@ async def update_xp_role(member: discord.Member, xp: int) -> None:
             return
 
     roles_to_remove = [role for role in current_xp_roles if role != target_role]
+    role_was_added = False
     if target_role is not None and target_role not in member.roles:
         try:
             await member.add_roles(target_role, reason="XP seviyesi ödülü")
+            role_was_added = True
         except discord.Forbidden:
             logger.warning("XP rolü verilemedi; bot rol hiyerarşisini veya yetkilerini kontrol edin.")
             return
@@ -289,6 +299,19 @@ async def update_xp_role(member: discord.Member, xp: int) -> None:
             logger.warning("Eski XP rolleri kaldırılamadı; bot rol hiyerarşisini kontrol edin.")
         except discord.HTTPException:
             logger.exception("Eski XP rolleri kaldırılırken Discord hatası")
+
+    if role_was_added and previous_name != target_name:
+        level_channel = discord.utils.find(
+            lambda channel: isinstance(channel, discord.TextChannel) and channel.name.casefold() == "seviye-log",
+            member.guild.text_channels,
+        )
+        if level_channel is not None:
+            try:
+                await level_channel.send(f"🎉 {member.mention} **{target_name}** seviyesine ulaştı!")
+            except discord.Forbidden:
+                logger.warning("XP seviye bildirimi gönderilemedi: #seviye-log")
+            except discord.HTTPException:
+                logger.exception("XP seviye bildirimi gönderilirken Discord hatası")
 
 
 class HealthRequestHandler(BaseHTTPRequestHandler):
