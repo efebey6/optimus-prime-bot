@@ -44,6 +44,10 @@ Sunucuda `!ping` yaz. İlk yanıt hemen gelir; hız ölçümü tamamlanınca ayn
 - `/tam-yasakla-kaldir kisi`: Yasaklı bir kullanıcının sunucu yasağını kaldırır.
 - `/sureli-yasakla kisi sure`: Kişiyi belirtilen saat kadar yasaklar; süre dolunca bot otomatik olarak yasağı kaldırır.
 - `/at kisi`: Kişiyi sunucudan atar.
+- `/sil miktar`: Mevcut kanaldan 1–100 arası mesajı siler.
+- `/tam-sil`: Mevcut kanaldaki erişilebilir mesajları temizler. Discord’un 14 günden eski mesaj toplu silme kısıtları geçerlidir.
+- `/kilitle`: Sunucudaki yazı kanallarını yöneticiler dışındaki kullanıcılara kapatır.
+- `/kilit-ac`: Sunucudaki yazı kanallarının kilidini kaldırır ve önceki yazma ayarlarını geri yükler.
 - `/rolbilgi rol`: Rolün rengini, sırasını, etiketleme ayarlarını ve izinlerini gösterir.
 - `/kanalbilgi kanal`: Seçilen kanalın türünü, kategorisini ve desteklenen kanal ayarlarını gösterir.
 - `/davet`: Botu başka bir sunucuya eklemek için OAuth davet bağlantısı verir.

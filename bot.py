@@ -49,6 +49,7 @@ XP_ROLE_TIERS = (
     (3_500_000, "🏆 Sohbet Patronu"),
 )
 XP_ROLE_NAMES = {name for _, name in XP_ROLE_TIERS}
+_NO_LOCK_STATE = object()
 
 
 def init_xp_db() -> None:
@@ -70,6 +71,15 @@ def init_xp_db() -> None:
                 user_id INTEGER NOT NULL,
                 unban_at REAL NOT NULL,
                 PRIMARY KEY (guild_id, user_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS channel_lock_states (
+                guild_id INTEGER NOT NULL,
+                channel_id INTEGER PRIMARY KEY,
+                previous_send_messages INTEGER NOT NULL
             )
             """
         )
@@ -125,6 +135,33 @@ def remove_temporary_ban(guild_id: int, user_id: int) -> None:
             "DELETE FROM temporary_bans WHERE guild_id = ? AND user_id = ?",
             (guild_id, user_id),
         )
+        connection.commit()
+
+
+def save_channel_lock_state(guild_id: int, channel_id: int, previous_send_messages: bool | None) -> None:
+    encoded = -1 if previous_send_messages is None else int(previous_send_messages)
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO channel_lock_states (guild_id, channel_id, previous_send_messages) VALUES (?, ?, ?)",
+            (guild_id, channel_id, encoded),
+        )
+        connection.commit()
+
+
+def get_channel_lock_state(channel_id: int) -> bool | None | object:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        row = connection.execute(
+            "SELECT previous_send_messages FROM channel_lock_states WHERE channel_id = ?",
+            (channel_id,),
+        ).fetchone()
+    if row is None:
+        return _NO_LOCK_STATE
+    return None if row[0] == -1 else bool(row[0])
+
+
+def remove_channel_lock_state(channel_id: int) -> None:
+    with sqlite3.connect(XP_DB_PATH) as connection:
+        connection.execute("DELETE FROM channel_lock_states WHERE channel_id = ?", (channel_id,))
         connection.commit()
 
 
@@ -807,6 +844,97 @@ async def at(interaction: discord.Interaction, kisi: discord.Member):
         await interaction.response.send_message("Atma başarısız: botun yetkisini ve rol sırasını kontrol edin.", ephemeral=True)
     except discord.HTTPException:
         await interaction.response.send_message("Atma sırasında Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="sil", description="Mevcut kanaldan belirtilen sayıda mesajı siler.")
+@app_commands.describe(miktar="Silinecek mesaj sayısı (1-100)")
+async def sil(interaction: discord.Interaction, miktar: app_commands.Range[int, 1, 100]):
+    if not moderation_allowed(interaction, "manage_messages"):
+        await interaction.response.send_message("Bu komut için Mesajları Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message("Bu komut yalnızca normal yazı kanallarında kullanılabilir.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        deleted = await interaction.channel.purge(limit=miktar, bulk=True, reason=f"{interaction.user} tarafından mesaj temizleme")
+        await interaction.followup.send(f"**{len(deleted)}** mesaj silindi.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("Mesajlar silinemedi: botun Mesajları Yönet yetkisini kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.followup.send("Mesajlar silinirken Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="tam-sil", description="Mevcut kanaldaki erişilebilir mesajları temizler.")
+async def tam_sil(interaction: discord.Interaction):
+    if not moderation_allowed(interaction, "manage_messages"):
+        await interaction.response.send_message("Bu komut için Mesajları Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    if not isinstance(interaction.channel, discord.TextChannel):
+        await interaction.response.send_message("Bu komut yalnızca normal yazı kanallarında kullanılabilir.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        deleted = await interaction.channel.purge(limit=None, bulk=True, reason=f"{interaction.user} tarafından tam kanal temizliği")
+        await interaction.followup.send(f"Kanaldaki **{len(deleted)}** erişilebilir mesaj silindi.", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.followup.send("Mesajlar silinemedi: botun Mesajları Yönet yetkisini kontrol edin.", ephemeral=True)
+    except discord.HTTPException:
+        await interaction.followup.send("Tam temizleme sırasında Discord hatası oluştu.", ephemeral=True)
+
+
+@bot.tree.command(name="kilitle", description="Sunucudaki yazı kanallarını yöneticiler dışındaki kişilere kapatır.")
+async def kilitle(interaction: discord.Interaction):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_channels"):
+        await interaction.response.send_message("Bu komut için Kanalları Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    locked_count = 0
+    failed_count = 0
+    for channel in interaction.guild.text_channels:
+        try:
+            overwrite = channel.overwrites_for(interaction.guild.default_role)
+            save_channel_lock_state(interaction.guild.id, channel.id, overwrite.send_messages)
+            await channel.set_permissions(
+                interaction.guild.default_role,
+                send_messages=False,
+                reason=f"{interaction.user} tarafından sunucu kilitlendi",
+            )
+            locked_count += 1
+        except (discord.Forbidden, discord.HTTPException):
+            failed_count += 1
+    result = f"Sunucu kilitlendi. **{locked_count}** yazı kanalı kilitlendi; yöneticiler yazmaya devam edebilir."
+    if failed_count:
+        result += f" **{failed_count}** kanalda işlem yapılamadı."
+    await interaction.followup.send(result, ephemeral=True)
+
+
+@bot.tree.command(name="kilit-ac", description="Sunucudaki yazı kanallarının kilidini kaldırır.")
+async def kilit_ac(interaction: discord.Interaction):
+    if interaction.guild is None or not moderation_allowed(interaction, "manage_channels"):
+        await interaction.response.send_message("Bu komut için Kanalları Yönet yetkisi gerekir.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    opened_count = 0
+    failed_count = 0
+    for channel in interaction.guild.text_channels:
+        try:
+            previous = get_channel_lock_state(channel.id)
+            if previous is _NO_LOCK_STATE:
+                previous = None
+            await channel.set_permissions(
+                interaction.guild.default_role,
+                send_messages=previous,
+                reason=f"{interaction.user} tarafından sunucu kilidi açıldı",
+            )
+            remove_channel_lock_state(channel.id)
+            opened_count += 1
+        except (discord.Forbidden, discord.HTTPException):
+            failed_count += 1
+    result = f"Sunucu kilidi açıldı. **{opened_count}** yazı kanalı yeniden açıldı."
+    if failed_count:
+        result += f" **{failed_count}** kanalda işlem yapılamadı."
+    await interaction.followup.send(result, ephemeral=True)
 
 
 ROLE_PERMISSION_LABELS = {
