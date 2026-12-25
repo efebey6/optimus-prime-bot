@@ -71,11 +71,9 @@ Bot aynı kanalda iki kişinin kısa süre içinde karşılıklı konuştuğunu 
 
 ## Bot komut yetkileri
 
-`👑 Primus`, `🔱 Lord Megatron`, `💠 Ultra Magnus`, `🧨 Ironhide` veya `🎧 Jazz` rolüne sahip üyeler botun yetki isteyen tüm komutlarını kullanabilir. Bu rol kontrolü yalnızca botun komut kontrolünü etkiler; Discord’un gerçek rol hiyerarşisi, botun izinleri ve hedef kişinin üst rol kuralları yine geçerlidir.
+Bot komutlarını yalnızca Discord’da **Administrator/Yönetici** yetkisine sahip üyeler kullanabilir. `👑 Primus`, `🔱 Lord Megatron`, `💠 Ultra Magnus`, `🧨 Ironhide`, `🎧 Jazz`, `🔥 Prime Adayı`, `🗡️ Moderatör Adayı` ve `🛡️ Moderatör` rolleri tek başına artık komut yetkisi vermez.
 
-`🔥 Prime Adayı` ve `🗡️ Moderatör Adayı` rolleri normal moderatör seviyesinde tutulur. Bu role sahip üyeler susturma, yasaklama, atma, mesaj silme ve kanal kilitleme gibi moderasyon işlemlerini kullanabilir; XP yönetimi, duyuru, çekiliş ve oylama gibi sunucu yönetimi komutlarını kullanamaz.
-
-`🛡️ Moderatör` rolü bir üst moderatör seviyesidir. Normal moderasyon komutlarına ek olarak XP yönetimi, duyuru, çekiliş ve oylama komutlarını da kullanabilir. Bu yetki bot içinde sınırlıdır; Discord’da role otomatik olarak Yönetici veya tüm izinler verilmez.
+Yetkisi olmayan üyelerin kullanabildiği komutlar: `/xp`, `/siralamaxp`, `/yardim`, `/yazitura` ve `/ilk10`.
 
 Yeni bir kişi sunucuya katıldığında bot `sohbet` kanalına kişiyi etiketleyerek `Hoşgeldin!` mesajı gönderir ve kişiye `🔩 Protoform` rolünü verir. Bu özellik için Discord Developer Portal’da **Server Members Intent** açık olmalı; botun ayrıca **Rolleri Yönet** ve `sohbet` kanalında mesaj gönderme yetkisi bulunmalıdır.
 

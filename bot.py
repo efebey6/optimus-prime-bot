@@ -31,6 +31,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
+PUBLIC_COMMANDS = {"xp", "siralamaxp", "yardim", "yazitura", "ilk10"}
 PENDING_COIN_GAMES: dict[int, dict[str, int | str]] = {}
 RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
 SHIP_COOLDOWNS: dict[tuple[int, int, int], float] = {}
@@ -74,6 +75,28 @@ MODERATOR_PERMISSIONS = {
 }
 MODERATOR_PLUS_PERMISSIONS = MODERATOR_PERMISSIONS | {"manage_guild"}
 _NO_LOCK_STATE = object()
+
+
+async def bot_command_access_check(interaction: discord.Interaction) -> bool:
+    command = interaction.command
+    command_name = command.qualified_name.split()[0] if command is not None else ""
+    if command_name in PUBLIC_COMMANDS:
+        return True
+
+    user = interaction.user
+    if (
+        interaction.guild is not None
+        and isinstance(user, discord.Member)
+        and user.guild_permissions.administrator
+    ):
+        return True
+
+    raise app_commands.CheckFailure(
+        "Bu bot komutunu yalnızca Administrator yetkisine sahip kişiler kullanabilir."
+    )
+
+
+bot.tree.add_check(bot_command_access_check)
 
 
 def init_xp_db() -> None:
@@ -489,7 +512,11 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
         error,
         exc_info=(type(error), error, error.__traceback__),
     )
-    message = "Komut çalışırken bir hata oluştu. Bot loglarını kontrol edin."
+    message = (
+        str(error)
+        if isinstance(error, app_commands.CheckFailure) and str(error)
+        else "Komut çalışırken bir hata oluştu. Bot loglarını kontrol edin."
+    )
     try:
         if interaction.response.is_done():
             await interaction.followup.send(message, ephemeral=True)
