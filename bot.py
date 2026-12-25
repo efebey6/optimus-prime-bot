@@ -30,8 +30,15 @@ SLASH_COMMANDS_SYNCED = False
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
-bot = commands.Bot(command_prefix="!", intents=intents)
 PUBLIC_COMMANDS = {"xp", "siralamaxp", "yardim", "yazitura", "ilk10"}
+
+
+class OptimusCommandTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await bot_command_access_check(interaction)
+
+
+bot = commands.Bot(command_prefix="!", intents=intents, tree_cls=OptimusCommandTree)
 PENDING_COIN_GAMES: dict[int, dict[str, int | str]] = {}
 RECENT_CONVERSATIONS = defaultdict(lambda: deque(maxlen=12))
 SHIP_COOLDOWNS: dict[tuple[int, int, int], float] = {}
@@ -94,9 +101,6 @@ async def bot_command_access_check(interaction: discord.Interaction) -> bool:
     raise app_commands.CheckFailure(
         "Bu bot komutunu yalnızca Administrator yetkisine sahip kişiler kullanabilir."
     )
-
-
-bot.tree.add_check(bot_command_access_check)
 
 
 def init_xp_db() -> None:
